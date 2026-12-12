@@ -1,6 +1,8 @@
 'use strict';
 // The same script also runs as a non-persistent MV2 background page in the compatibility build.
-if (typeof importScripts === 'function') importScripts('core.js', 'engine.js');
+// The background is optional: the content script owns the offline dictionary and only asks
+// here for the online provider (which needs extension host permissions to avoid CORS).
+if (typeof importScripts === 'function') importScripts('core.js', 'engine.js', 'online.js');
 
 function storageGet(keys) {
   return new Promise((resolve, reject) => chrome.storage.local.get(keys, values => {
@@ -15,24 +17,10 @@ function storageSet(values) {
   }));
 }
 
+// Online dictionary: Youdao's EC endpoint (no key, real dictionary entries).
 async function fetchOnline(word) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
-  try {
-    // Fixed public endpoint: never accept a URL, article text, or page URL from a content script.
-    const url = new URL('https://api.mymemory.translated.net/get');
-    url.searchParams.set('q', word);
-    url.searchParams.set('langpair', 'en|zh-CN');
-    const response = await fetch(url.href, {
-      signal: controller.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store'
-    });
-    if (response.status === 429) throw new Error('在线服务今日免费额度已用完，请使用离线词典');
-    if (!response.ok) throw new Error('在线服务暂不可用，请稍后重试');
-    return await response.json();
-  } catch (error) {
-    if (error.name === 'AbortError') throw new Error('联网查词超时，请检查网络或使用离线词典');
-    throw error;
-  } finally { clearTimeout(timer); }
+  if (!globalThis.WordTapOnline) throw new Error('在线词典模块未加载');
+  return WordTapOnline.youdaoLookup(word);
 }
 
 const engine = WordTapEngine.createEngine({
@@ -57,11 +45,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message.type === 'wordtap:online') {
-    // Optional accelerator for the content script: it reaches the network from the
-    // extension context, so a strict page CSP cannot block it.
+    // Optional accelerator for the content script: the request runs in the extension
+    // context, so page CORS cannot block the dictionary site.
     const word = WordTapCore.normalizeWord(message.word);
     if (!word) { sendResponse({ status: 'error', message: '请轻点一个英文单词' }); return false; }
-    fetchOnline(word).then(sendResponse, error => sendResponse({ status: 'error', message: error?.message || '联网查词失败' }));
+    fetchOnline(word).then(sendResponse,
+      error => sendResponse({ status: 'error', message: error?.message || '在线词典请求失败' }));
     return true;
   }
   if (message.type === 'wordtap:settings') {

@@ -5,7 +5,7 @@
   else root.WordTapCore = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
-  const DEFAULT_SETTINGS = Object.freeze({ mode: 'auto', debug: false, linkWords: false });
+  const DEFAULT_SETTINGS = Object.freeze({ mode: 'auto', debug: false, linkWords: false, testCard: false });
   // Latin script letters, including accents (café, naïve, über) and other Latin-1/Extended ranges.
   const LETTER = 'A-Za-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u024F\\u1E00-\\u1EFF';
   const TOKEN = new RegExp(`[${LETTER}]+(?:['’‘\\-‐‑–][${LETTER}]+)*`, 'g');
@@ -57,11 +57,13 @@
     if (!first) return null;
     return { word: first, count: tokens.length, text: clean };
   }
-  function isTap(start, end) {
+  function isTap(start, end, limits) {
     if (!start || !end || start.cancelled || start.moved || start.multi) return false;
+    const maxMs = Number(limits?.maxMs) || 420;
+    const maxPx = Number(limits?.maxPx) || 9;
     const elapsed = end.time - start.time;
-    return elapsed >= 0 && elapsed <= 420 && start.pointerId === end.pointerId &&
-      Math.hypot(end.x - start.x, end.y - start.y) <= 9 &&
+    return elapsed >= 0 && elapsed <= maxMs && start.pointerId === end.pointerId &&
+      Math.hypot(end.x - start.x, end.y - start.y) <= maxPx &&
       Math.abs((end.scrollY || 0) - (start.scrollY || 0)) <= 2 &&
       Math.abs((end.scrollX || 0) - (start.scrollX || 0)) <= 2;
   }
@@ -69,7 +71,8 @@
     return {
       mode: ['auto', 'offline', 'online', 'both'].includes(input?.mode) ? input.mode : 'auto',
       debug: input?.debug === true,
-      linkWords: input?.linkWords === true
+      linkWords: input?.linkWords === true,
+      testCard: input?.testCard === true
     };
   }
   // 'both' compares offline and online, so it shards like the offline path.
@@ -88,25 +91,8 @@
     top = Math.max(vy + pad, Math.min(top, vy + viewport.height - maxHeight - pad));
     return { left, top, width, maxHeight };
   }
-  function decodeEntities(text) {
-    const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-    return text.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (match, entity) => {
-      if (entity[0] !== '#') return named[entity.toLowerCase()] || match;
-      const hex = entity[1].toLowerCase() === 'x';
-      const value = parseInt(entity.slice(hex ? 2 : 1), hex ? 16 : 10);
-      return value > 0 && value <= 0x10ffff && !(value >= 0xd800 && value <= 0xdfff) ? String.fromCodePoint(value) : '';
-    });
-  }
-  function parseOnline(data) {
-    const status = Number(data?.responseStatus);
-    if (status === 429 || status === 403 || data?.quotaFinished) throw new Error('在线服务今日免费额度已用完，请使用离线词典');
-    if (status !== 200) throw new Error('在线服务暂不可用，请稍后重试');
-    const raw = data?.responseData?.translatedText;
-    if (typeof raw !== 'string' || !raw.trim()) throw new Error('在线未返回释义');
-    return { translation: decodeEntities(raw).trim().slice(0, 3000) };
-  }
   return Object.freeze({
     DEFAULT_SETTINGS, normalizeWord, asciiFold, wordAt, selectionQuery, isTap,
-    cleanSettings, shardKey, placePopup, decodeEntities, parseOnline
+    cleanSettings, shardKey, placePopup
   });
 });

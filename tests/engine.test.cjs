@@ -24,7 +24,7 @@ function fixture(mode = 'auto') {
     },
     fetchOnline: async word => {
       calls.push(`online:${word}`);
-      return { responseStatus: 200, responseData: { translatedText: '在线释义' } };
+      return { provider: 'youdao', word, phonetic: 'test', translation: '在线释义' };
     },
     now: () => 1000
   });

@@ -6,18 +6,18 @@
 <style>
 :root{color-scheme:light dark;--bg:#f3f6fc;--card:#fff;--ink:#15223e;--muted:#52617c;--line:#dce3f0;--brand:#275ad2;--soft:#e8efff}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Noto Sans",sans-serif;line-height:1.65}main{max-width:760px;margin:auto;padding:24px 18px 70px}header{display:flex;justify-content:space-between;align-items:center;gap:12px}.logo{font-weight:800;letter-spacing:.03em;font-size:20px}.tag{font-size:12px;color:var(--brand);background:var(--soft);padding:5px 9px;border-radius:6px}h1{font-size:30px;line-height:1.25;margin:26px 0 12px}p{margin:10px 0}.muted{color:var(--muted);font-size:14px}.actions{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0}a.action,button{min-height:44px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:9px;padding:10px 16px;text-decoration:none;color:var(--ink);background:var(--card);font:600 14px system-ui;cursor:pointer}.primary{background:var(--brand)!important;color:#fff!important;border-color:var(--brand)!important}section{border:1px solid var(--line);border-radius:14px;background:var(--card);padding:20px;margin:18px 0}h2{font-size:17px;margin:0 0 8px}.article h2{font-size:24px;line-height:1.35;margin:12px 0 18px}.article p{font-size:19px;line-height:1.9;margin:18px 0}.eyebrow{font-size:12px;letter-spacing:.12em;color:var(--muted)}select,input{max-width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--card);color:var(--ink);font-size:16px}label{display:block;font-weight:600;margin-bottom:8px}#test-log{white-space:pre-wrap;font-size:13px;margin:12px 0 0;overflow-wrap:anywhere}.notice{border-left:3px solid var(--brand);padding-left:14px}footer{font-size:12px;color:var(--muted);margin-top:28px}li{margin:9px 0}a{color:var(--brand)}#editable{min-height:50px;border:1px dashed var(--line);padding:10px}.scrollbox{height:100px;overflow:auto;border:1px solid var(--line);padding:10px}.scrollbox p{margin:0;font-size:18px;line-height:2}.probe{font-size:18px;line-height:2}.probe span{display:inline-block;margin-right:8px}@media(prefers-color-scheme:dark){:root{--bg:#111b2e;--card:#19253b;--ink:#e7eeff;--muted:#adbbd5;--line:#324360;--brand:#9dbbff;--soft:#273b61}a.primary{background:#325ec3!important}}@media(max-width:360px){h1{font-size:27px}section{padding:16px}}
 </style>
-<script defer src="../extension/core.js?v=15"></script>
-<script defer src="../extension/engine.js?v=15"></script>
-<script defer src="adapter.js?v=15"></script>
-<script defer src="../extension/content.js?v=16"></script>
-<script defer src="browser-tests.js?v=15"></script>
+<script defer src="../extension/core.js?v=24"></script>
+<script defer src="../extension/engine.js?v=24"></script><script defer src="../extension/online.js?v=24"></script>
+<script defer src="adapter.js?v=24"></script>
+<script defer src="../extension/content.js?v=24"></script>
+<script defer src="browser-tests.js?v=24"></script>
 </head>
 <body><main>
-<header><span class="logo">点词 WordTap</span><span class="tag">Kiwi 扩展 · 1.1.0</span></header>
+<header><span class="logo">点词 WordTap</span><span class="tag">Kiwi 扩展 · 1.2.0</span></header>
 <h1>不认识这个词？<br>轻点一下，继续读。</h1>
 <p class="muted notice">这是本地体验页，不代表浏览器已安装扩展。下方文章为自编测试文本，不是南华早报原文。体验页默认纯离线；正式扩展默认离线优先。</p>
-<div class="actions"><a class="action primary" href="../dist/kiwi-wordtap-1.1.0.zip" download>下载主包 · 10.34 MiB</a><a class="action" href="../dist/kiwi-wordtap-1.1.0-mv2.zip" download>旧版 Kiwi 兼容包</a><a class="action" href="../README.md">查看安装说明</a></div>
-<section><h2>试一试</h2><p class="muted">轻点下方英文单词；直接滑动可继续阅读，弹窗会收起。链接、按钮、输入框不触发查词。</p><label for="demo-mode">体验页词典模式</label><select id="demo-mode"><option value="offline">纯离线 · 不联网</option><option value="auto">离线优先 · 无结果再联网</option><option value="online">在线优先 · 失败回退离线</option></select><p class="muted">在线使用 MyMemory，无需 API Key，有免费限额；只发送查询单词。正式扩展可在工具栏图标内设置。</p></section>
+<div class="actions"><a class="action primary" href="../dist/kiwi-wordtap-1.2.0.zip" download>下载主包 · 10.34 MiB</a><a class="action" href="../dist/kiwi-wordtap-1.2.0-mv2.zip" download>旧版 Kiwi 兼容包</a><a class="action" href="../README.md">查看安装说明</a></div>
+<section><h2>试一试</h2><p class="muted">轻点下方英文单词；直接滑动可继续阅读，弹窗会收起。链接、按钮、输入框不触发查词。</p><label for="demo-mode">体验页词典模式</label><select id="demo-mode"><option value="offline">纯离线 · 不联网</option><option value="auto">离线优先 · 无结果再联网</option><option value="online">在线优先 · 失败回退离线</option></select><p class="muted">在线使用有道词典的公开查询接口，不需要 API Key；只发送查询单词。正式扩展可在工具栏图标内设置。</p></section>
 <section class="article"><div class="eyebrow">READING PRACTICE / 原创演示</div><h2>A city finds resilience in uncertain times</h2>
 <p id="lead">Hong Kong businesses showed <strong id="resilience-word">resilience</strong> despite economic uncertainty. Researchers expect gradual recovery as investment returns.</p>
 <p>Residents welcomed the infrastructure improvements, while economists remained cautious about inflation and international trade.</p>

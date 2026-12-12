@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>点词 · 词典设置</title><link rel="stylesheet" href="options.css"><script defer src="core.js"></script><script defer src="engine.js"></script><script defer src="options.js"></script></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>点词 · 词典设置</title><link rel="stylesheet" href="options.css"><script defer src="core.js"></script><script defer src="engine.js"></script><script defer src="online.js"></script><script defer src="options.js"></script></head>
 <body><main><header><img src="icons/icon48.png" width="40" height="40" alt=""><div><h1>点词</h1><p>轻点一个词，继续读下去。</p></div></header>
 
 <section><h2>查词方式</h2><p class="hint">立即保存，不需要账号或 API Key。</p>
@@ -11,6 +11,7 @@
 
 <section><h2>交互</h2>
 <label class="toggle"><input type="checkbox" id="opt-linkwords"><span><strong>允许查询链接里的文字</strong><small>默认关闭：单词本身是链接时优先保留跳转。打开后链接中的词也可以点。</small></span></label>
+<label class="toggle"><input type="checkbox" id="opt-testcard"><span><strong>自检弹窗</strong><small>点词时先显示「WordTap Test / Status: Click detected」，确认点击与弹窗正常后再出词典结果。</small></span></label>
 <label class="toggle"><input type="checkbox" id="opt-debug"><span><strong>调试日志</strong><small>在控制台输出 [Translator] 日志，并记录到本页「诊断」。排查点词无反应时打开。</small></span></label>
 <p class="hint">单击、双击、鼠标拖选、键盘选词、手指轻点都会进入同一个查询入口；长按仍保留浏览器原生选字菜单。</p></section>
 
@@ -28,6 +29,7 @@
   <dt>内容脚本</dt><dd id="diag-injection">检查中…</dd>
   <dt>离线词典</dt><dd id="diag-offline">检查中…</dd>
   <dt>在线词典</dt><dd id="diag-online">未测试</dd>
+  <dt>最近点击追踪</dt><dd id="diag-traces">暂无</dd>
   <dt>最近查询</dt><dd id="diag-last">暂无</dd>
   <dt>最近错误</dt><dd id="diag-errors">暂无</dd>
 </dl>

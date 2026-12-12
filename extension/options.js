@@ -10,7 +10,7 @@
   if (chrome.runtime?.getManifest) $('version').textContent = chrome.runtime.getManifest().version;
   let settings = WordTapCore.cleanSettings({});
   const radios = [...document.querySelectorAll('input[name="mode"]')];
-  const linkWords = $('opt-linkwords'), debug = $('opt-debug');
+  const linkWords = $('opt-linkwords'), debug = $('opt-debug'), testCard = $('opt-testcard');
 
   const timeText = ms => {
     if (!ms) return '暂无';
@@ -27,6 +27,7 @@
     radios.forEach(radio => { radio.checked = radio.value === settings.mode; });
     linkWords.checked = settings.linkWords;
     debug.checked = settings.debug;
+    testCard.checked = settings.testCard;
     status.textContent = '设置已就绪';
   }
   function save(patch) {
@@ -116,6 +117,16 @@
       return li;
     }));
   }
+  function renderTraces(traces) {
+    const node = $('diag-traces');
+    const list = (traces || []).slice(0, 3);
+    if (!list.length) { node.textContent = '暂无（刷新一个网页并点击单词后再看）'; return; }
+    node.textContent = list.map(record => {
+      const head = `${timeText(record.at)} · ${record.kind} · ${record.href || ''}`;
+      const steps = (record.steps || []).map(step => `${step.ok ? '✓' : '✗'} ${step.name}${step.detail ? ' — ' + step.detail : ''}`).join('\n');
+      return head + '\n' + steps;
+    }).join('\n\n');
+  }
   function renderErrors(debugLog) {
     const node = $('diag-errors');
     const errors = (debugLog || []).filter(item => item.level === 'error').slice(-3);
@@ -136,16 +147,8 @@
       return response.json();
     },
     fetchOnline: async word => {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8000);
-      try {
-        const url = new URL('https://api.mymemory.translated.net/get');
-        url.searchParams.set('q', word);
-        url.searchParams.set('langpair', 'en|zh-CN');
-        const response = await fetch(url.href, { signal: controller.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
-        if (!response.ok) throw new Error(response.status === 429 ? '在线额度已用完' : `在线服务 HTTP ${response.status}`);
-        return await response.json();
-      } finally { clearTimeout(timer); }
+      if (!globalThis.WordTapOnline) throw new Error('在线词典模块未加载');
+      return WordTapOnline.youdaoLookup(word);
     }
   });
   const testEngine = WordTapEngine.createEngine(deps());
@@ -194,10 +197,11 @@
       ? `${last.word} · ${last.source === 'online' ? '在线' : last.source === 'both' ? '离线+在线' : '离线'} · ${timeText(last.time)}`
       : '暂无';
     renderErrors(stored.debugLog);
+    renderTraces(stored.traces);
   }
 
   /* ---------- wiring ---------- */
-  chrome.storage.local.get(['settings', 'favorites', 'history', 'debugLog', 'lastInjection'], stored => {
+  chrome.storage.local.get(['settings', 'favorites', 'history', 'debugLog', 'lastInjection', 'traces'], stored => {
     if (chrome.runtime.lastError) { status.textContent = '读取失败，请重新加载扩展。'; return; }
     display(stored.settings);
     renderFavorites(stored.favorites);
@@ -215,6 +219,7 @@
     if (changes.favorites) renderFavorites(changes.favorites.newValue);
     if (changes.history) renderHistory(changes.history.newValue);
     if (changes.debugLog) renderErrors(changes.debugLog.newValue);
+    if (changes.traces) renderTraces(changes.traces.newValue);
     if (changes.lastInjection) {
       const value = changes.lastInjection.newValue;
       $('diag-injection').textContent = value ? `已注入 · ${timeText(value.at)} · v${value.version || '?'} · ${String(value.href || '').slice(0, 60)}` : '还没有记录';
@@ -223,6 +228,7 @@
   radios.forEach(radio => radio.addEventListener('change', () => { if (radio.checked) save({ mode: radio.value }); }));
   linkWords.addEventListener('change', () => save({ linkWords: linkWords.checked }));
   debug.addEventListener('change', () => save({ debug: debug.checked }));
+  testCard.addEventListener('change', () => save({ testCard: testCard.checked }));
   $('clear-cache').addEventListener('click', () => {
     chrome.storage.local.remove('onlineCache', () => {
       $('cache-status').textContent = chrome.runtime.lastError ? '清除失败，请重试。' : '已清除联网缓存，离线词典不受影响。';
@@ -230,7 +236,7 @@
   });
   $('clear-history').addEventListener('click', () => chrome.storage.local.set({ history: [] }));
   $('clear-favorites').addEventListener('click', () => chrome.storage.local.set({ favorites: {} }));
-  $('clear-debug').addEventListener('click', () => chrome.storage.local.set({ debugLog: [], lastInjection: null }));
+  $('clear-debug').addEventListener('click', () => chrome.storage.local.set({ debugLog: [], lastInjection: null, traces: [] }));
   $('test-offline').addEventListener('click', () => runOfflineTest());
   $('test-online').addEventListener('click', () => runOnlineTest());
   fetch('dict/meta.json').then(response => response.json()).then(meta => {

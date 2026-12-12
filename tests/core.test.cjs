@@ -34,9 +34,9 @@ test('a stationary short tap looks up; swipe, long press, cancel and pinch do no
 });
 
 test('settings only choose dictionary strategy; there is no extra enable switch', () => {
-  assert.deepEqual(Core.cleanSettings({ mode: 'invalid', enabled: false }), { mode: 'auto', debug: false, linkWords: false });
-  assert.deepEqual(Core.cleanSettings({ mode: 'offline' }), { mode: 'offline', debug: false, linkWords: false });
-  assert.deepEqual(Core.cleanSettings({ mode: 'both', debug: true, linkWords: true }), { mode: 'both', debug: true, linkWords: true });
+  assert.deepEqual(Core.cleanSettings({ mode: 'invalid', enabled: false }), { mode: 'auto', debug: false, linkWords: false, testCard: false });
+  assert.deepEqual(Core.cleanSettings({ mode: 'offline' }), { mode: 'offline', debug: false, linkWords: false, testCard: false });
+  assert.deepEqual(Core.cleanSettings({ mode: 'both', debug: true, linkWords: true, testCard: false }), { mode: 'both', debug: true, linkWords: true, testCard: false });
 });
 
 test('positions the compact popup inside a small phone viewport', () => {
@@ -51,14 +51,6 @@ test('positions the compact popup inside a small phone viewport', () => {
   assert.ok(zoomed.left + zoomed.width <= 292);
 });
 
-test('online translations decode entities as text and report upstream limits/errors', () => {
-  const parsed = Core.parseOnline({ responseStatus: 200, responseData: { translatedText: '&#x97E7;&#24615; &amp; &lt;script&gt;' } });
-  assert.equal(parsed.translation, '韧性 & <script>');
-  assert.throws(() => Core.parseOnline({ responseStatus: 429, responseData: { translatedText: 'quota' } }), /额度/);
-  assert.throws(() => Core.parseOnline({ responseStatus: 200, quotaFinished: true, responseData: { translatedText: 'limit' } }), /额度/);
-  assert.throws(() => Core.parseOnline({ responseStatus: 200, responseData: { translatedText: '' } }), /释义/);
-  assert.throws(() => Core.parseOnline({ responseStatus: 500 }), /在线/);
-});
 
 test('extracts accented, hyphenated and possessive words without punctuation', () => {
   assert.equal(Core.normalizeWord('beautiful,'), 'beautiful');
@@ -85,4 +77,13 @@ test('turns a browser selection into one lookup and reports the extra words', ()
   assert.equal(phrase.count, 4);
   assert.equal(Core.selectionQuery('...'), null);
   assert.equal(Core.selectionQuery('中文'), null);
+});
+
+test('touch taps get wider tolerances than mouse clicks', () => {
+  const start = { x: 0, y: 0, time: 0, scrollX: 0, scrollY: 0, pointerId: 1, pointerType: 'touch' };
+  const end = { x: 12, y: 0, time: 500, scrollX: 0, scrollY: 0, pointerId: 1 };
+  assert.equal(Core.isTap(start, end), false, 'default limits stay strict');
+  assert.equal(Core.isTap(start, end, { maxMs: 650, maxPx: 14 }), true, 'touch limits accept a normal finger tap');
+  assert.equal(Core.isTap(start, { ...end, x: 40 }, { maxMs: 650, maxPx: 14 }), false, 'a swipe is still rejected');
+  assert.equal(Core.isTap(start, { ...end, time: 900 }, { maxMs: 650, maxPx: 14 }), false, 'a long press is still rejected');
 });

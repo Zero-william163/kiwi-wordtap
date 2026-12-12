@@ -2,9 +2,9 @@
 
 ## 直接下载
 
-- 主包（Manifest V3）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.1.0.zip>
-- Kiwi 兼容包（Manifest V2）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.1.0-mv2.zip>
-- 自查包（排查“点了没反应”）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.1.0-diag-mv2.zip>
+- 主包（Manifest V3）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.2.0.zip>
+- Kiwi 兼容包（Manifest V2）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.2.0-mv2.zip>
+- 自查包（排查“点了没反应”）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.2.0-diag-mv2.zip>
 
 SHA-256 见 [dist/SHA256SUMS.txt](dist/SHA256SUMS.txt)。
 
@@ -29,7 +29,8 @@ SHA-256 见 [dist/SHA256SUMS.txt](dist/SHA256SUMS.txt)。
 | 长按 | 保留浏览器原生选字菜单 |
 | 滑动 | 正常滚动，不误触；已开弹窗收起 |
 | Esc / 点空白 / × | 收起弹窗 |
-| 点链接、按钮、输入框 | 不触发；可在设置里允许查询链接中的文字 |
+| 点链接、按钮、输入框 | 默认不触发，链接照常跳转；设置里可打开「允许查询链接里的文字」 |
+| 双击 / 拖选链接里的词 | 始终可查，不会触发跳转 |
 
 弹窗底部：**发音**（浏览器语音合成）、**收藏**、**联网补充**、**词典设置**。
 
@@ -45,7 +46,8 @@ SHA-256 见 [dist/SHA256SUMS.txt](dist/SHA256SUMS.txt)。
 | 双词典 | 同时查两边，同一个窗口显示离线释义 + 在线参考 |
 
 - 离线词典：ECDICT 生成，**399,980 条**单词释义，按前两个字母分片，只加载用到的分片（内存最多保留 12 个）。支持词形回退（running→run、went→go、studies→study、people's→people、café→cafe）。
-- 在线词典：MyMemory **公开免费接口，不需要 API Key**。只发送当前查询的单词和 `en|zh-CN`，不发送文章、网址或历史；最多 8 秒超时；成功结果本地缓存 300 词 / 30 天。
+- 在线词典：**有道词典**的 `dict.youdao.com/jsonapi` 查询（`dict=ec`），返回中文释义和音标，属于词典数据而不是机器翻译。不需要 API Key，只发送当前单词；8 秒超时；成功结果本地缓存 300 词 / 30 天。
+- 该接口没有 CORS 头，所以请求由扩展后台发出：**没有后台时在线词典不可用（离线照常）**。Kiwi 对 MV3 service worker 支持不稳定，需要在线时请装 MV2 兼容包。
 - **本项目不使用 Google/DeepL/OpenAI 等翻译 API**，也没有把在线词典换成整段翻译。
 
 ## 生词本、历史与诊断
@@ -69,6 +71,15 @@ SHA-256 见 [dist/SHA256SUMS.txt](dist/SHA256SUMS.txt)。
 - 本扩展只读指针事件（capture + passive），不 `preventDefault` / `stopPropagation`，不捕获指针、不清除选区、不改写正文，可与 Bypass Paywalls、广告拦截、字幕翻译共存。
 - 唯一会互相干扰的情况：别的扩展在正文上盖了**固定定位且自身含文字**的浮层，点击命中该层。自查包会点名是哪个元素。
 - 不要同时保留两份「点词」，后注入的那份会因为弹窗元素已存在而退出。
+
+## 1.2.0 修了什么
+
+- **在线词典换成有道词典**（真正的词典数据，独立 `online.js` 模块）；在线失败只影响在线，不再影响离线。
+- **坐标选词三级回退**：`caretPositionFromPoint` → `caretRangeFromPoint` → 字符矩形扫描，每一步都记录失败原因。
+- **点击追踪 A–L**：pointerdown / pointerup / click / 链接规则 / 选区 / 手势判定（含实测 ms 与 px）/ 取词方法 / 单词 / lookup / showState / 弹窗是否显示，全部写进设置页「诊断」。
+- **触屏阈值**：位移放宽到 14px、时长压到 450ms（低于 Android 长按阈值），并在追踪里记录每次的实测值。
+- **自检弹窗**：设置里打开后，点词先显示「WordTap Test / Status: Click detected」700ms，再出词典结果，用来证明弹窗链路本身正常。
+- **链接策略**：单指点链接文字默认不查（保留跳转），双击/拖选链接文字始终可查；可在设置里开放单点。
 
 ## 1.1.0 修了什么
 

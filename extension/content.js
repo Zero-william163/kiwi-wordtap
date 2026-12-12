@@ -1,22 +1,25 @@
 /* Passive point-word interaction: never preventDefault, capture pointers, wrap article words, or lock scrolling. */
 (function () {
   'use strict';
-  const Core = globalThis.WordTapCore, Engine = globalThis.WordTapEngine;
+  const Core = globalThis.WordTapCore, Engine = globalThis.WordTapEngine, Online = globalThis.WordTapOnline;
   const runtime = globalThis.chrome?.runtime;
   if (!Core || !runtime?.getURL) return;
   const HOST_ID = 'wordtap-dictionary-popup';
   if (document.getElementById(HOST_ID)) return;
   const VERSION = runtime.getManifest?.().version || '';
   const BASE_BLOCKED = 'button,input,textarea,select,option,label,summary,video,audio,iframe,canvas,[contenteditable]:not([contenteditable="false"]),[role="button"],[role="link"],[role="textbox"],[role="menuitem"],[data-wordtap-ignore]';
+  // Touch taps are noisier than mouse clicks: allow a little more travel and time,
+  // and log the measured values so the limits can be judged on a real device.
+  // Duration stays under the ~500ms Android long-press threshold so holding to select never fires a lookup;
+  // touch gets extra pixel slack for finger jitter. Measured values are logged for each tap.
+  const TAP_LIMITS = { touch: { maxMs: 450, maxPx: 14 }, pen: { maxMs: 450, maxPx: 12 }, mouse: { maxMs: 450, maxPx: 9 } };
+
   let gesture = null, sequence = 0, lastWord = '', lastAnchor = null, viewportFrame = 0, lastLookupAt = 0;
-  // Remembers when the background proved unreachable, so later lookups skip straight to a direct request.
   let backgroundRetryAt = 0;
-  // pointerId -> last seen time. A gesture whose pointerup never reaches the document
-  // (element removed mid-touch, cancelled sequence) must not poison later taps.
   const activePointers = new Map();
   const STALE_POINTER_MS = 2500;
-  let settings = { mode: 'auto', debug: false, linkWords: false };
-  let debugQueue = [], debugTimer = 0;
+  let settings = Core.cleanSettings({});
+  let debugQueue = [], debugTimer = 0, trace = null;
 
   function purgeStalePointers() {
     const now = Date.now();
@@ -25,32 +28,56 @@
   function resetPointers() { activePointers.clear(); gesture = null; }
 
   /* ---------- diagnostics ---------- */
+  function safeDetail(value) {
+    if (value === undefined || value === null) return '';
+    if (typeof value === 'string') return value.slice(0, 300);
+    if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+    try { return JSON.stringify(value).slice(0, 300); } catch (_) { return String(value).slice(0, 300); }
+  }
   function log(level, message, extra) {
-    const line = `[Translator] ${message}`;
-    if (level === 'error') console.error(line, extra ?? ''); else console.log(line, extra ?? '');
-    debugQueue.push({ time: Date.now(), level, message: String(message), detail: extra === undefined ? '' : String(extra).slice(0, 300) });
-    if (debugQueue.length > 20) debugQueue = debugQueue.slice(-20);
+    const detail = safeDetail(extra);
+    const line = `[Translator] ${message}${detail ? ' — ' + detail : ''}`;
+    if (level === 'error') console.error(line); else console.log(line);
+    debugQueue.push({ time: Date.now(), level, message: String(message), detail });
+    if (debugQueue.length > 30) debugQueue = debugQueue.slice(-30);
     if (debugTimer) return;
     debugTimer = setTimeout(async () => {
       debugTimer = 0;
       const batch = debugQueue.splice(0, debugQueue.length);
-      if (!settings.debug) {
-        // Always keep the last error visible in the diagnostics page.
-        const errors = batch.filter(item => item.level === 'error');
-        if (!errors.length) return;
-        try {
-          const stored = await storageGet(['debugLog']);
-          const ring = (stored.debugLog || []).concat(errors).slice(-40);
-          await storageSet({ debugLog: ring });
-        } catch (_) {}
-        return;
-      }
+      const keep = settings.debug ? batch : batch.filter(item => item.level === 'error');
+      if (!keep.length) return;
       try {
         const stored = await storageGet(['debugLog']);
-        const ring = (stored.debugLog || []).concat(batch).slice(-40);
-        await storageSet({ debugLog: ring });
+        await storageSet({ debugLog: (stored.debugLog || []).concat(keep).slice(-60) });
       } catch (_) {}
     }, 400);
+  }
+  function startTrace(kind, detail) {
+    trace = { at: Date.now(), kind, href: location.href.slice(0, 160), steps: [] };
+    step('A 收到 ' + kind, true, detail);
+    return trace;
+  }
+  function step(name, ok, detail) {
+    if (!trace) return;
+    trace.steps.push({ name, ok: ok !== false, detail: safeDetail(detail) });
+    if (trace.steps.length > 24) trace.steps.shift();
+  }
+  async function commitTrace() {
+    if (!trace) return;
+    const record = trace;
+    trace = null;
+    try {
+      const stored = await storageGet(['traces']);
+      await storageSet({ traces: [record].concat(stored.traces || []).slice(0, 6) });
+    } catch (_) {}
+  }
+  function describe(element) {
+    if (!element) return '空';
+    const tag = (element.tagName || '?').toLowerCase();
+    const id = element.id ? '#' + element.id : '';
+    const cls = typeof element.className === 'string' && element.className
+      ? '.' + element.className.trim().split(/\s+/).slice(0, 2).join('.') : '';
+    return tag + id + cls;
   }
   log('info', 'content script loaded', { version: VERSION, href: location.href.slice(0, 120) });
 
@@ -75,12 +102,12 @@
       } catch (error) { reject(error); }
     });
   }
+  let favorites = {};
   storageGet(['settings', 'favorites']).then(stored => {
     settings = Core.cleanSettings(stored.settings);
     favorites = stored.favorites || {};
     log('info', 'settings loaded', settings);
   }).catch(error => log('error', 'settings read failed', error.message));
-  let favorites = {};
   function saveFavorite(entry) {
     const next = Object.assign({}, favorites);
     if (next[entry.word]) delete next[entry.word];
@@ -115,29 +142,11 @@
           const error = chrome.runtime.lastError;
           if (error) finish(new Error(error.message || '后台不可用'));
           else if (!response) finish(new Error('后台不可用'));
+          else if (response.status === 'error') finish(new Error(response.message || '在线词典请求失败'));
           else finish(null, response);
         });
       } catch (error) { finish(error); }
     });
-  }
-  async function fetchOnlineDirect(word) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
-    try {
-      // Fixed public endpoint: only the looked-up word ever leaves this page.
-      const url = new URL('https://api.mymemory.translated.net/get');
-      url.searchParams.set('q', word);
-      url.searchParams.set('langpair', 'en|zh-CN');
-      const response = await fetch(url.href, {
-        signal: controller.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store'
-      });
-      if (response.status === 429) throw new Error('在线服务今日免费额度已用完，请使用离线词典');
-      if (!response.ok) throw new Error('在线服务暂不可用，请稍后重试');
-      return await response.json();
-    } catch (error) {
-      if (error.name === 'AbortError') throw new Error('联网查词超时，请检查网络或使用离线词典');
-      throw error;
-    } finally { clearTimeout(timer); }
   }
   const engine = Engine?.createEngine ? Engine.createEngine({
     core: Core, getLocal: storageGet, setLocal: storageSet,
@@ -150,13 +159,19 @@
       }
       return response.json();
     },
-    // Prefer the extension context (no page CORS), fall back to this page.
+    // The dictionary site has no CORS headers, so the extension background must make
+    // the request. If it is unavailable, say so instead of failing silently.
     fetchOnline: async word => {
       if (Date.now() >= backgroundRetryAt) {
         try { return await askBackground({ type: 'wordtap:online', word }, 9000); }
-        catch (_) { backgroundRetryAt = Date.now() + 5 * 60 * 1000; }
+        catch (error) {
+          backgroundRetryAt = Date.now() + 5 * 60 * 1000;
+          log('error', 'online dictionary request failed', error.message);
+        }
       }
-      return await fetchOnlineDirect(word);
+      if (!Online) throw new Error('在线词典需要扩展后台（Kiwi 请安装 MV2 兼容包）');
+      try { return await Online.youdaoLookup(word); }
+      catch (error) { throw new Error('在线词典请求被浏览器限制（CORS）。请在设置里改用 MV2 兼容包。'); }
     }
   }) : null;
   log('info', engine ? 'dictionary manager initialized' : 'dictionary manager unavailable');
@@ -164,14 +179,16 @@
   async function requestLookup(word, online) {
     if (engine) {
       const result = await engine.lookup(word, { online });
-      // A failed dictionary read still leaves the background path as a second chance.
       if (result.status !== 'error' || !/离线词典读取失败/.test(result.message || '')) return result;
     }
     return askBackground({ type: 'wordtap:lookup', word, online }, 9000);
   }
 
   /* ---------- popup ---------- */
-  const blocked = () => (settings.linkWords ? BASE_BLOCKED : 'a,' + BASE_BLOCKED);
+  function blocked(allowLinks = false) {
+    const base = settings.linkWords || allowLinks ? BASE_BLOCKED : 'a,' + BASE_BLOCKED;
+    return base;
+  }
   function el(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -194,6 +211,7 @@
     .source{font-size:12px;color:#4a6bd8;margin:6px 0 8px;font-weight:650}
     .definition{font-size:16px;white-space:pre-wrap;overflow-wrap:anywhere}
     .definition .english{margin-top:6px;color:#3b4a63;font-size:14px;white-space:pre-wrap}
+    .testline{font-size:14px;margin:2px 0}.testline b{font-weight:700}
     .notice{font-size:12px;color:#7a879e;white-space:pre-wrap;margin-top:10px}
     .actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;padding-top:10px;border-top:1px solid #e6ecf7}
     .actions button{border:1px solid #d6e0f2;background:#f6f9ff;color:#28406d;border-radius:9px;padding:8px 12px;min-height:40px;font:600 13px system-ui;cursor:pointer}
@@ -232,8 +250,9 @@
     lastWord = '';
   }
   function inPopup(event) { return event.composedPath().includes(host); }
-  function isBlocked(event) {
-    return event.composedPath().some(node => node instanceof Element && (node === host || node.matches(blocked()) || node.isContentEditable));
+  function isBlocked(event, allowLinks = false) {
+    return event.composedPath().some(node => node instanceof Element &&
+      (node === host || node.matches(blocked(allowLinks)) || node.isContentEditable));
   }
   function selectionActive() {
     const selection = window.getSelection();
@@ -250,39 +269,51 @@
     panel.style.left = `${placed.left}px`;
     panel.style.top = `${placed.top}px`;
   }
+  function popupVisible() {
+    return getComputedStyle(host).display !== 'none' && panel.getBoundingClientRect().height > 0;
+  }
 
   function showState(word, anchor) {
     lastWord = word;
     lastAnchor = anchor;
     wordNode.textContent = word;
     phonetic.textContent = '';
-    definition.textContent = '';
+    definition.replaceChildren();
     host.style.setProperty('display', 'block', 'important');
     position();
+    if (trace) step('K showState 已执行', true, { word, display: getComputedStyle(host).display });
   }
+  function renderTestCard(word) {
+    wordNode.textContent = 'WordTap Test';
+    phonetic.textContent = '';
+    source.textContent = '自检窗口 · 尚未查询词典';
+    const lines = [el('div', 'testline'), el('div', 'testline')];
+    lines[0].append('Word: ', el('b', '', word));
+    lines[1].append('Status: ', el('b', '', 'Click detected'));
+    definition.replaceChildren(...lines);
+    notice.textContent = '能看到这张卡片，说明点击识别、脚本注入和弹窗渲染都正常。';
+  }
+  const state = { entry: null };
   function renderResult(result, word, options = {}) {
     const entry = result.entry || {};
     const matched = result.matched && result.matched !== word ? result.matched : '';
     wordNode.textContent = matched ? `${word} → ${matched}` : word;
     phonetic.textContent = entry.phonetic ? `/${entry.phonetic}/` : '';
-    const parts = [];
-    const body = el('div', '', entry.translation || '词典没有提供释义。');
-    parts.push(body);
-    // "Both" mode keeps the online reference translation visible without replacing the offline entry.
+    const parts = [el('div', '', entry.translation || '词典没有提供释义。')];
     if (result.source === 'both' && result.onlineEntry?.translation) {
-      const onlineLine = el('div', 'english', `在线参考：${result.onlineEntry.translation}`);
-      parts.push(onlineLine);
+      parts.push(el('div', 'english', `在线参考：${result.onlineEntry.translation}`));
     }
     definition.replaceChildren(...parts);
     const labels = {
       offline: '离线词典 · ECDICT',
-      online: `在线词典 · MyMemory${result.cached ? '（本地缓存）' : ''}`,
-      both: `离线词典 + 在线词典${result.cached ? '（在线缓存）' : ''}`
+      online: '有道词典 · 在线',
+      both: '离线词典 + 有道词典'
     };
     source.textContent = labels[result.source] || '词典';
     const hints = [result.notice];
-    if (result.source === 'online' || result.source === 'both') hints.push('在线是单词级参考翻译，不保证适合上下文。');
+    if (result.source === 'online' || result.source === 'both') hints.push('在线条目来自有道词典，可能与该词在此处的用法不完全一致。');
     if (options.count > 1) hints.push(`选中了 ${options.count} 个词，这里显示第一个词。`);
+    if (options.origin === 'link') hints.push('这个词是链接文字：单指点词不影响原链接跳转。');
     hints.push('滑动文章、轻点空白或按 Esc 收起');
     notice.textContent = hints.filter(Boolean).join('\n');
     const canOnline = result.mode !== 'offline' && result.source !== 'online' && result.source !== 'both';
@@ -290,25 +321,30 @@
     onlineButton.disabled = false;
     favoriteButton.textContent = favorites[word] ? '已收藏' : '收藏';
     favoriteButton.disabled = false;
-    state.entry = {
-      word, phonetic: entry.phonetic || '', translation: entry.translation || '',
-      source: result.source || '', matched: matched || word
-    };
+    state.entry = { word, phonetic: entry.phonetic || '', translation: entry.translation || '', source: result.source || '', matched: matched || word };
   }
-
-  const state = { entry: null };
 
   async function lookup(word, anchor, online = false, options = {}) {
     const request = ++sequence;
     lastLookupAt = Date.now();
     showState(word, anchor);
-    wordNode.textContent = options.count > 1 ? `${word} 等 ${options.count} 词` : word;
-    source.textContent = online ? '正在联网查词…' : '正在查词…';
-    definition.textContent = '请稍候';
+    if (settings.testCard) {
+      renderTestCard(word);
+      // Keep the self-test card visible long enough to prove rendering works before
+      // any dictionary result can replace it.
+      await new Promise(resolve => setTimeout(resolve, 700));
+      if (request !== sequence) return;
+      source.textContent = '自检通过 · 正在查词…';
+      definition.replaceChildren(el('div', '', '请稍候'));
+    } else {
+      source.textContent = online ? '正在联网查词…' : '正在查词…';
+      definition.textContent = '请稍候';
+    }
     notice.textContent = '滑动文章或轻点空白处即可收起';
     onlineButton.hidden = true;
     onlineButton.disabled = true;
     favoriteButton.disabled = true;
+    if (trace) step('J 调用 lookup()', true, { word, online, origin: options.origin || 'tap' });
     log('info', online ? 'online lookup started' : 'offline lookup started', word);
     const started = Date.now();
     try {
@@ -317,11 +353,8 @@
       if (result.status === 'ok') {
         renderResult(result, word, options);
         log('info', 'dictionary result received', { word, source: result.source, ms: Date.now() - started });
-        pushHistory({
-          word, translation: (result.entry && result.entry.translation) || '',
-          source: result.source || '', phonetic: (result.entry && result.entry.phonetic) || ''
-        });
-        log('info', 'popup rendered successfully', word);
+        lowPriority(pushHistory({ word, translation: (result.entry && result.entry.translation) || '', source: result.source || '', phonetic: (result.entry && result.entry.phonetic) || '' }));
+        if (trace) step('L 弹窗已显示', popupVisible(), { source: result.source, ms: Date.now() - started });
       } else {
         source.textContent = result.status === 'miss' ? '词典未收录' : '暂时没有查到';
         definition.textContent = result.message || '请稍后再试';
@@ -329,6 +362,7 @@
         onlineButton.hidden = result.mode === 'offline';
         onlineButton.disabled = false;
         favoriteButton.disabled = true;
+        if (trace) step('L 弹窗已显示（无词条）', popupVisible(), result.message || result.status);
         log(result.status === 'miss' ? 'info' : 'error', 'lookup finished without entry', { word, status: result.status, message: result.message });
       }
     } catch (error) {
@@ -338,49 +372,106 @@
       notice.textContent = '如果持续失败：在 kiwi://extensions 确认扩展已启用，然后刷新本页。';
       onlineButton.disabled = false;
       favoriteButton.disabled = true;
-      log('error', 'online dictionary request failed', { word, message: error?.message });
+      if (trace) step('L 弹窗已显示（错误）', popupVisible(), error?.message);
+      log('error', 'lookup failed', { word, message: error?.message });
     } finally {
       if (request === sequence) {
         onlineButton.disabled = false;
         position();
+        lowPriority(commitTrace());
       }
     }
   }
+  function lowPriority(promise) { Promise.resolve(promise).catch(() => {}); }
 
-  /* ---------- word extraction ---------- */
-  // Use the actual rendered character rectangles: never translate a nearby word in blank margins.
-  function wordFromPoint(x, y) {
-    let node, offset;
-    if (document.caretPositionFromPoint) {
-      const caret = document.caretPositionFromPoint(x, y);
-      node = caret?.offsetNode; offset = caret?.offset;
-    } else if (document.caretRangeFromPoint) {
-      const range = document.caretRangeFromPoint(x, y);
-      node = range?.startContainer; offset = range?.startOffset;
-    }
-    if (!node || node.nodeType !== Node.TEXT_NODE || node.parentElement?.closest(blocked())) return null;
-    // Browser caret offsets are between characters, so check both adjacent characters against their rects.
-    const offsets = [offset, offset - 1];
+  /* ---------- word extraction: three fallbacks, each with a recorded reason ---------- */
+  function textNodeAtCaret(x, y) {
+    const reasons = [];
+    if (typeof document.caretPositionFromPoint === 'function') {
+      try {
+        const caret = document.caretPositionFromPoint(x, y);
+        const node = caret?.offsetNode;
+        if (node && node.nodeType === Node.TEXT_NODE) return { node, offset: caret.offset, method: 'caretPositionFromPoint' };
+        reasons.push('caretPositionFromPoint: ' + (node ? '非文本节点 ' + node.nodeName : '没有节点'));
+      } catch (error) { reasons.push('caretPositionFromPoint 异常: ' + error.message); }
+    } else reasons.push('caretPositionFromPoint 不存在');
+    if (typeof document.caretRangeFromPoint === 'function') {
+      try {
+        const range = document.caretRangeFromPoint(x, y);
+        const node = range?.startContainer;
+        if (node && node.nodeType === Node.TEXT_NODE) return { node, offset: range.startOffset, method: 'caretRangeFromPoint' };
+        reasons.push('caretRangeFromPoint: ' + (node ? '非文本节点 ' + node.nodeName : '没有节点'));
+      } catch (error) { reasons.push('caretRangeFromPoint 异常: ' + error.message); }
+    } else reasons.push('caretRangeFromPoint 不存在');
+    return { reasons };
+  }
+  function wordAtNode(node, offset, x, y) {
+    const offsets = [offset, offset - 1, offset + 1];
     for (const index of offsets) {
       if (index < 0 || index >= node.textContent.length) continue;
       const character = document.createRange();
-      character.setStart(node, index); character.setEnd(node, index + 1);
+      character.setStart(node, index);
+      character.setEnd(node, index + 1);
       const rects = [...character.getClientRects()];
       if (!rects.some(rect => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom)) continue;
       const match = Core.wordAt(node.textContent, index);
       if (!match) continue;
       const range = document.createRange();
-      range.setStart(node, match.start); range.setEnd(node, match.end);
+      range.setStart(node, match.start);
+      range.setEnd(node, match.end);
       const anchor = [...range.getClientRects()].find(rect => y >= rect.top && y <= rect.bottom) || range.getBoundingClientRect();
       return { word: match.word, anchor: { left: anchor.left, top: anchor.top, right: anchor.right, bottom: anchor.bottom } };
     }
     return null;
   }
+  // Last resort: scan the character rectangles of the text nodes under the point.
+  function wordByRectScan(x, y) {
+    const element = document.elementFromPoint(x, y);
+    if (!element) return { reasons: ['elementFromPoint 返回空'] };
+    if (element.closest(blocked(true))) return { reasons: ['坐标上方是受保护元素: ' + describe(element)] };
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    let node, inspected = 0;
+    while ((node = walker.nextNode()) && inspected < 24) {
+      if (!node.textContent || !node.textContent.trim()) continue;
+      const box = range.cloneRange();
+      box.selectNodeContents(node);
+      const bounds = box.getBoundingClientRect();
+      if (x < bounds.left - 2 || x > bounds.right + 2 || y < bounds.top - 2 || y > bounds.bottom + 2) continue;
+      inspected++;
+      const limit = Math.min(node.textContent.length, 400);
+      for (let i = 0; i < limit; i++) {
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const rects = range.getClientRects();
+        for (const rect of rects) {
+          if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) continue;
+          const match = Core.wordAt(node.textContent, i);
+          if (!match) continue;
+          return { word: match.word, method: 'rect-scan', anchor: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom } };
+        }
+      }
+    }
+    return { reasons: ['矩形扫描未命中（检查了 ' + inspected + ' 个文本节点）'] };
+  }
+  function wordFromPoint(x, y) {
+    const reasons = [];
+    const caret = textNodeAtCaret(x, y);
+    if (caret.node) {
+      const hit = wordAtNode(caret.node, caret.offset, x, y);
+      if (hit) return Object.assign(hit, { method: caret.method });
+      reasons.push(caret.method + ': 文本节点里没有落在该坐标的单词');
+    } else reasons.push(...caret.reasons);
+    const scanned = wordByRectScan(x, y);
+    if (scanned.word) return scanned;
+    reasons.push(...scanned.reasons);
+    return { reasons };
+  }
+
   function selectionAnchor() {
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed) return null;
-    const range = selection.getRangeAt(0);
-    const rect = range.getBoundingClientRect();
+    const rect = selection.getRangeAt(0).getBoundingClientRect();
     if (!rect || (!rect.width && !rect.height)) return null;
     return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
   }
@@ -388,12 +479,12 @@
     if (!selectionActive()) return false;
     const query = Core.selectionQuery(window.getSelection().toString());
     if (!query) return false;
-    // The same word from mouseup + dblclick must not start two lookups.
     if (query.word === lastWord && Date.now() - lastLookupAt < 900) return true;
     const anchor = selectionAnchor();
     if (!anchor) return false;
     log('info', 'word extracted', { word: query.word, from: source, count: query.count });
-    lookup(query.word, anchor, false, { count: query.count });
+    if (trace) step('I 取得单词（选区）', true, { word: query.word, count: query.count });
+    lookup(query.word, anchor, false, { count: query.count, origin: source });
     return true;
   }
 
@@ -402,41 +493,67 @@
     purgeStalePointers();
     activePointers.set(event.pointerId, Date.now());
     if (inPopup(event)) return;
-    if (activePointers.size > 1) { if (gesture) gesture.multi = true; return; }
-    if (event.button !== 0 || !event.isPrimary || isBlocked(event) || selectionActive()) { gesture = null; return; }
     gesture = { x: event.clientX, y: event.clientY, time: event.timeStamp, scrollX, scrollY,
-      pointerId: event.pointerId, pointerType: event.pointerType, moved: false, multi: false, cancelled: false };
+      pointerId: event.pointerId, pointerType: event.pointerType || 'mouse', moved: false, multi: false, cancelled: false };
+    if (activePointers.size > 1) { gesture.multi = true; return; }
+    startTrace('pointerdown', { x: Math.round(event.clientX), y: Math.round(event.clientY),
+      pointerType: event.pointerType, pointerId: event.pointerId, isPrimary: event.isPrimary, button: event.button });
+    const linkBlocked = isBlocked(event);
+    step('D 超链接/受保护元素规则', !linkBlocked, linkBlocked ? '点击落在受保护元素上（链接需在设置里允许）' : '可以通过');
+    const selection = selectionActive();
+    step('E 当前选区', !selection, selection ? '存在选区，本次不触发' : '无选区');
+    if (linkBlocked || selection) { gesture = null; }
   }, { capture: true, passive: true });
   document.addEventListener('pointermove', event => {
     if (activePointers.has(event.pointerId)) activePointers.set(event.pointerId, Date.now());
-    if (gesture && event.pointerId === gesture.pointerId) {
-      if (Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > 9) gesture.moved = true;
-      gesture.cancelled = false;
-    }
+    if (!gesture || event.pointerId !== gesture.pointerId) return;
+    const distance = Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y);
+    if (distance > 9) gesture.moved = true;
+    if (distance > 30) gesture.cancelled = true;
   }, { capture: true, passive: true });
   document.addEventListener('pointercancel', event => {
     activePointers.delete(event.pointerId);
-    if (gesture?.pointerId === event.pointerId) gesture = null;
+    if (gesture?.pointerId === event.pointerId) {
+      step('pointercancel', true, '手势被取消');
+      lowPriority(commitTrace());
+      gesture = null;
+    }
   }, { capture: true, passive: true });
-  // Losing the window mid-touch (app switch, tab change) must not leave stale pointers behind.
   window.addEventListener('blur', resetPointers, { passive: true });
   document.addEventListener('visibilitychange', () => { if (document.hidden) resetPointers(); }, { passive: true });
   window.addEventListener('pagehide', resetPointers, { passive: true });
 
   document.addEventListener('pointerup', event => {
     activePointers.delete(event.pointerId);
-    if (inPopup(event)) return;
+    if (inPopup(event)) { step('pointerup 在弹窗内', true, '忽略'); lowPriority(commitTrace()); return; }
     const start = gesture;
     if (start?.pointerId === event.pointerId) gesture = null;
-    if (!start || !Core.isTap(start, { x: event.clientX, y: event.clientY, time: event.timeStamp, scrollX, scrollY, pointerId: event.pointerId })) return;
-    if (isBlocked(event) || selectionActive()) return;
+    if (!trace) startTrace('pointerup', { x: Math.round(event.clientX), y: Math.round(event.clientY) });
+    step('B 收到 pointerup', true, { x: Math.round(event.clientX), y: Math.round(event.clientY) });
+    if (!start) { step('F 手势判定', false, '没有匹配的 pointerdown（可能被其它脚本拦截）'); lowPriority(commitTrace()); return; }
+    const limits = TAP_LIMITS[start.pointerType] || TAP_LIMITS.mouse;
+    const metrics = {
+      ms: Math.round(event.timeStamp - start.time),
+      px: Math.round(Math.hypot(event.clientX - start.x, event.clientY - start.y)),
+      moved: start.moved, multi: start.multi, cancelled: start.cancelled, limits
+    };
+    const tap = Core.isTap(start, { x: event.clientX, y: event.clientY, time: event.timeStamp,
+      scrollX, scrollY, pointerId: event.pointerId }, limits);
+    step('F 手势判定', tap, metrics);
+    if (!tap) { log('info', 'click event not detected', metrics); lowPriority(commitTrace()); return; }
+    if (selectionActive()) { step('E 当前选区', false, '存在选区，交给选区查询'); lowPriority(commitTrace()); return; }
     const hit = wordFromPoint(event.clientX, event.clientY);
-    if (hit) {
-      log('info', 'word extracted', { word: hit.word, from: 'tap' });
-      lookup(hit.word, hit.anchor);
+    if (hit.word) {
+      step('G 坐标识别方法', true, hit.method);
+      step('I 取得单词', true, hit.word);
+      log('info', 'word extracted', { word: hit.word, method: hit.method });
+      lookup(hit.word, hit.anchor, false, { origin: 'tap' });
     } else {
-      log('info', 'text extraction failed', { x: Math.round(event.clientX), y: Math.round(event.clientY) });
+      step('G 坐标识别方法', false, (hit.reasons || []).join(' | '));
+      step('H 是否获得文本节点', false, (hit.reasons || []).join(' | '));
+      log('error', 'text extraction failed', { x: Math.round(event.clientX), y: Math.round(event.clientY), reasons: hit.reasons });
       hide();
+      lowPriority(commitTrace());
     }
   }, { capture: true, passive: true });
 
@@ -445,21 +562,19 @@
     if (isBlocked(event)) { hide(); return; }
     if (selectionActive()) return;
     const hit = wordFromPoint(event.clientX, event.clientY);
-    if (!hit) { hide(); return; }
-    // Fallback path: if the pointer sequence was swallowed or cancelled, the click still
-    // tells us the reader tapped a word. A swipe never produces a click, so this cannot
-    // reopen the popup after scrolling.
+    if (!hit.word) { hide(); return; }
     if (hit.word === lastWord && Date.now() - lastLookupAt < 900) return;
-    log('info', 'word extracted', { word: hit.word, from: 'click' });
-    lookup(hit.word, hit.anchor);
+    log('info', 'word extracted', { word: hit.word, from: 'click', method: hit.method });
+    lookup(hit.word, hit.anchor, false, { origin: 'click' });
   }, { capture: true, passive: true });
 
   // Mouse double click: the browser usually has the word selected already.
   document.addEventListener('dblclick', event => {
-    if (inPopup(event) || isBlocked(event)) return;
+    if (inPopup(event)) return;
     if (lookupSelection('dblclick')) return;
+    if (isBlocked(event)) return;
     const hit = wordFromPoint(event.clientX, event.clientY);
-    if (hit) lookup(hit.word, hit.anchor);
+    if (hit.word) lookup(hit.word, hit.anchor, false, { origin: 'dblclick' });
   }, { capture: true, passive: true });
 
   // Mouse drag / keyboard selection: after the selection settles, look up the first word.
@@ -474,7 +589,6 @@
   }
   document.addEventListener('mouseup', event => {
     if (inPopup(event) || event.button !== 0) return;
-    if (isBlocked(event)) return;
     scheduleSelection('mouse', 260);
   }, { capture: true, passive: true });
   document.addEventListener('keyup', event => {
@@ -488,10 +602,8 @@
     hide();
   }, { capture: true, passive: true });
   document.addEventListener('contextmenu', () => { gesture = null; hide(); }, { capture: true, passive: true });
-  // A selection is now a supported way to look a word up, so it must not close the popup.
   document.addEventListener('keydown', event => { if (event.key === 'Escape') hide(); });
   window.addEventListener('resize', hide, { passive: true });
-  // Browser toolbar / zoom viewport changes may happen without a document resize.
   window.visualViewport?.addEventListener('resize', () => {
     if (viewportFrame) return;
     viewportFrame = requestAnimationFrame(() => { viewportFrame = 0; hide(); });
@@ -502,11 +614,10 @@
     if (changes.favorites) { favorites = changes.favorites.newValue || favorites; if (lastWord) favoriteButton.textContent = favorites[lastWord] ? '已收藏' : '收藏'; }
   });
   closeButton.addEventListener('click', hide);
-  onlineButton.addEventListener('click', () => { if (lastWord && lastAnchor) lookup(lastWord, lastAnchor, true); });
+  onlineButton.addEventListener('click', () => { if (lastWord && lastAnchor) lookup(lastWord, lastAnchor, true, { origin: 'online-button' }); });
   favoriteButton.addEventListener('click', () => {
     if (!state.entry) return;
-    const saved = saveFavorite(state.entry);
-    favoriteButton.textContent = saved ? '已收藏' : '收藏';
+    favoriteButton.textContent = saveFavorite(state.entry) ? '已收藏' : '收藏';
   });
   speakButton.addEventListener('click', () => {
     if (!lastWord || typeof speechSynthesis === 'undefined') return;

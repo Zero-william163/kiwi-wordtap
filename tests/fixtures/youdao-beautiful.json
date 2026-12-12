@@ -1,0 +1,55 @@
+{
+ "ec": {
+  "exam_type": [
+   "初中",
+   "高中",
+   "CET4",
+   "CET6",
+   "考研"
+  ],
+  "source": {
+   "name": "有道词典",
+   "url": "https://dict.youdao.com"
+  },
+  "word": [
+   {
+    "usphone": "ˈbjuːtɪf(ə)l",
+    "ukphone": "ˈbjuːtɪf(ə)l",
+    "ukspeech": "beautiful&type=1",
+    "trs": [
+     {
+      "tr": [
+       {
+        "l": {
+         "i": [
+          "adj. 美丽的，漂亮的；令人愉悦的，美妙的；（完成得）出色的，极好的；<美>仁慈的"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "wfs": [
+     {
+      "wf": {
+       "name": "比较级",
+       "value": "more beautiful"
+      }
+     },
+     {
+      "wf": {
+       "name": "最高级",
+       "value": "most beautiful"
+      }
+     }
+    ],
+    "return-phrase": {
+     "l": {
+      "i": "beautiful"
+     }
+    },
+    "usspeech": "beautiful&type=2"
+   }
+  ]
+ }
+}

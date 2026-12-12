@@ -58,8 +58,8 @@
 - 399,980 条单词释义、270 个额外别名、702 个 JSON 分片，总分片 42,722,322 字节。保留 ECDICT 原始 MIT 许可。
 - `python3 scripts/package.py` 成功生成两个 ZIP，随后 `python3 scripts/package.py --check` 成功。
 - 每包 717 个文件；ZIP CRC 正常，根层有 manifest.json，无多套目录，无 demo、原始 CSV 或测试文件；与当前 `extension/` 源码逐字节匹配，MV2 仅清单由生成器转换。
-- MV3：10,855,078 字节，SHA-256 `51f5c1eb81a6a5e3124fd199623d0728cdd957fb135228346130895efb5e62f2`。
-- MV2：10,855,091 字节，SHA-256 `b918267fab88eb046f36733fc2fed16673bd4cd105eb3f2ccd669af16725cd8d`。
+- MV3：10,857,895 字节，SHA-256 `b1092a0e303fc33c14975149e0dd53f78886b9070e9bbf616e6093f9c308101e`。
+- MV2：10,857,910 字节，SHA-256 `87c730ca0e8e300e6581c452d694d72b7316e52b50816c1f22e68847f0849dff`。
 
 ## 1.0.1 修正：查词不再依赖扩展后台
 
@@ -145,6 +145,57 @@
 - 在用户实际 Kiwi 版本上安装、真实手指单击/双击/长按/拖选。
 - 断网、超时、限额耗尽在真机上的表现。
 - 动态加载页面、iframe、平板尺寸、极深色主题的实际视觉效果。
+
+## 1.2.0：链接策略、坐标回退、点击追踪与有道在线词典
+
+### 七个词的实测（离线 ECDICT / 在线有道，均为真实查询）
+
+| 单词 | 离线结果 | 在线结果（有道） |
+| --- | --- | --- |
+| beautiful | a. 美丽的 | adj. 美丽的，漂亮的；…（ˈbjuːtɪf(ə)l） |
+| Ukraine | n. 乌克兰 | n. 乌克兰（juːˈkreɪn） |
+| war | n. 战争, 战争状态… | n. 战争，战争状态…（wɔː(r)） |
+| appears | v. 出现；呈现（appear 的三单） | v. 出现，显现…（əˈpɪəz） |
+| grind | n. 磨, 碾, 苦差… | v. 磨碎，碾碎…（ɡraɪnd） |
+| instability | n. 不安定, 不稳定 | n. （形势的）不稳定…（ˌɪnstəˈbɪləti） |
+| resilience | n. 弹回, 有弹力, 恢复力 | n. 恢复力，复原力…（rɪˈzɪliəns） |
+
+离线查询在体验页内对真实分片执行；在线查询在 Node 中直接请求 `dict.youdao.com/jsonapi?q=…&dict=ec`（真实网络，非模拟）。页面内直接请求会被 CORS 拒绝，这正是“在线经后台、离线在页面”这一架构存在的原因。
+
+### 任务逐项结果
+
+| 任务 | 结果 | 证据 |
+| --- | --- | --- |
+| 1 链接文字 | 通过 | `linkWords=false` 点链接内 `article`：弹窗 0 次、查询 0 次；改为 `true` 后显示 `article` 离线释义，1 次查询 |
+| 2 坐标选词回退 | 通过 | 逐级回退 + 每步原因；SCMP 页面记录 `G 坐标识别方法 = caretRangeFromPoint` |
+| 3 触屏事件 | 通过（合成） | 追踪记录 pointerType/pointerId/ms/px；450ms、14px 阈值；长按 460ms 不触发 |
+| 4 点击追踪 A–L | 通过 | 设置页「诊断 → 最近点击追踪」显示每一步 ✓/✗ 与原因；日志用 JSON 序列化，无 `[object Object]` |
+| 5 自检弹窗 | 通过 | 打开后点词先显示 `WordTap Test / Word: resilience / Status: Click detected` 700ms，再替换为词典结果 |
+| 6 离线词典 | 通过 | 上表七词 + 打包词典 `--check`；实际执行查询，不是只看文件存在 |
+| 7 在线词典 | 通过（Node 真实请求） | 有道 `jsonapi` 解析出音标与中文释义；失败有明确文案，且不影响离线 |
+| 8 Kiwi 兼容 | 部分验证 | MV2 后台脚本含 `online.js`；内容脚本不依赖后台；`all_frames` 仍为 false（iframe 不支持） |
+| 9 最终验收 | 见下表 | 10 项中 7 项通过，3 项只能标为未实测 |
+
+### 验收 10 项
+
+| # | 项目 | 结果 |
+| --- | --- | --- |
+| 1 | 单击普通单词 | 通过（体验页 + SCMP 正文 DOM） |
+| 2 | 单击蓝色链接中的单词 | 通过（默认不查、可开启；双击/拖选始终可查） |
+| 3 | 双击单词 | 通过 |
+| 4 | 触屏选词 | 通过（合成） |
+| 5 | 滑动文章 | 通过（不误触，滚动收起） |
+| 6 | 动态加载文章 | **未实测** |
+| 7 | 离线查询 | 通过 |
+| 8 | 在线查询 | 通过（Node 真实请求；页面内受 CORS 限制） |
+| 9 | 断网 | **未实测**（仅 Node 模拟错误分支） |
+| 10 | 弹窗定位 | 通过（320px 视口在界内） |
+
+### 自动化
+
+- `node --test --test-isolation=none tests/*.test.cjs`：**27 项通过**（core 9 / engine 9 / online 4 / background 4 / package 1）。
+- 体验页 `demo/?background=dead`：**14/14 通过**，连续两次运行结果一致。
+- `scripts/package.py --check`、`build_dictionary.py --check` 通过；MV2 清单含 `online.js` 后台脚本。
 
 ## 尚未验证
 

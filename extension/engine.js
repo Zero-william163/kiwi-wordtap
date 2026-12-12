@@ -89,8 +89,12 @@
       }
       if (onlinePending.has(word)) return onlinePending.get(word);
       const request = (async () => {
-        const parsed = core.parseOnline(await fetchOnline(word));
-        const entry = { word, translation: parsed.translation, phonetic: '' };
+        const parsed = await fetchOnline(word);
+        if (!parsed || typeof parsed.translation !== 'string' || !parsed.translation.trim()) {
+          throw new Error('在线词典未返回释义');
+        }
+        const entry = { word: parsed.word || word, translation: parsed.translation,
+          phonetic: parsed.phonetic || '', provider: parsed.provider || 'youdao' };
         // Cache failures must not discard a successful translation.
         await cacheWrite(word, entry).catch(() => {});
         return { source: 'online', cached: false, entry, matched: word };

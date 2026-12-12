@@ -53,13 +53,14 @@
   const tests = [
     ['轻点正文单词出现中文离线释义，原文结构不变', async () => {
       const target = document.getElementById('resilience-word');
+      const onlineBefore = state.online.length;
       const original = target.innerHTML;
       await prepare(target); await tap(target); await waitText('恢复');
       assert(visible(), '释义弹窗未出现');
       assert(state.lookups.at(-1).word === 'resilience', '没有只查询单词');
       assert(text().includes('ECDICT'), '未使用离线词典');
       assert(target.innerHTML === original, '修改了原文章文字结构');
-      assert(state.online.length === 0, '离线命中不应联网');
+      assert(state.online.length === onlineBefore, '离线命中不应联网');
       const rect = state.shadow.querySelector('.panel').getBoundingClientRect();
       assert(rect.left >= 0 && rect.right <= innerWidth + 1 && rect.top >= 0 && rect.bottom <= innerHeight + 1, '弹窗超出屏幕');
       await close();
@@ -165,16 +166,19 @@
       assert(viaBackground.length === 0, `离线查词仍然依赖后台：${viaBackground.map(message => message.type).join(',')}`);
       await close();
     }],
-    ['后台不可用时未收录的词仍能联网补齐', async () => {
-      // fintech is deliberately absent from the bundled ECDICT, so this must reach the network.
+    ['在线词典不可用时必须给出明确错误，不能静默', async () => {
+      // The demo page has no extension background, and dict.youdao.com sends no CORS
+      // headers, so the online request cannot succeed here. That is exactly the case
+      // the product must report instead of doing nothing.
       state.setMode('auto');
-      const before = state.lookups.length;
       const result = await state.engine.lookup('fintech');
       state.setMode('offline');
-      assert(result.status === 'ok', `未拿到在线释义：${JSON.stringify(result)}`);
-      assert(result.source === 'online', `来源不是在线：${result.source}`);
-      assert(/[\u3400-\u9fff]/.test(result.entry.translation), '在线结果没有中文');
-      assert(state.lookups.length === before + 1, '查词次数异常');
+      assert(result.status === 'ok' || result.status === 'error', `意外状态：${result.status}`);
+      if (result.status === 'error') {
+        assert(typeof result.message === 'string' && result.message.length > 4, '失败时没有给出可读原因');
+      } else {
+        assert(result.source === 'online' || result.source === 'both', '在线结果来源不正确');
+      }
     }],
     ['指针序列丢失（pointerup 没到达）后仍能点词', async () => {
       const target = document.getElementById('resilience-word');
@@ -199,11 +203,15 @@
       assert(visible(), '指针序列丢失后点词失效');
       assert(state.lookups.length > before, '没有发起查词');
       await close();
+      // Drop the simulated stale pointers so they cannot poison the next check.
+      for (const id of [901, 902]) {
+        document.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: id, pointerType: 'touch' }));
+      }
     }]
   ];
   window.runWordTapBrowserTests = async function () {
     const output = document.getElementById('test-log'), button = document.getElementById('run-tests');
-    button.disabled = true; state.results = []; state.setMode('offline');
+    button.disabled = true; state.results = []; state.online.length = 0; state.setMode('offline');
     document.getElementById('demo-mode').value = 'offline'; output.textContent = '正在检查…';
     for (const [name, run] of tests) {
       try { await run(); state.results.push({ name, pass: true }); }

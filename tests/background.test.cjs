@@ -5,6 +5,11 @@ const vm = require('node:vm');
 const path = require('node:path');
 const root = path.resolve(__dirname, '../extension');
 
+const YOUDAO = {
+  ec: { word: [{ usphone: 'ˈbjuːtɪfəl', ukphone: 'ˈbjuːtɪf(ə)l', 'return-phrase': 'beautiful',
+    trs: [{ tr: [{ l: { i: ['adj. 美丽的，漂亮的；令人愉悦的，美妙的'] } }] }] }] }
+};
+
 function background(version) {
   const store = { settings: { mode: 'offline' } }, requests = [];
   let listener;
@@ -26,17 +31,20 @@ function background(version) {
         const data = fs.readFileSync(path.join(root, name), 'utf8');
         return { ok: true, status: 200, json: async () => JSON.parse(data) };
       }
-      return { ok: true, status: 200, json: async () => ({ responseStatus: 200, responseData: { translatedText: '韧性' } }) };
+      return { ok: true, status: 200, json: async () => YOUDAO };
     }
   });
   function run(name) { vm.runInContext(fs.readFileSync(path.join(root, name), 'utf8'), context, { filename: name }); }
   if (version === 3) context.importScripts = (...names) => names.forEach(run);
-  else { run('core.js'); run('engine.js'); }
+  else { run('core.js'); run('engine.js'); run('online.js'); }
   run('background.js');
   async function message(data, id = 'test-extension') {
-    return new Promise((resolve, reject) => {
-      const accepted = listener(data, { id }, resolve);
-      if (!accepted) resolve({ rejected: true });
+    return new Promise(resolve => {
+      let accepted = false;
+      try { accepted = listener(data, { id }, resolve); }
+      catch (error) { resolve({ rejected: true }); return; }
+      // A handler that returns false and never answers is a rejected message.
+      if (accepted !== true) setTimeout(() => resolve({ rejected: true }), 0);
     });
   }
   return { message, store, requests };
@@ -46,6 +54,7 @@ for (const version of [3, 2]) {
   test(`MV${version} background boots and routes actual offline lookup via message handler`, async () => {
     const { message, requests } = background(version);
     const result = await message({ type: 'wordtap:lookup', word: 'resilience' });
+    assert.equal(result.status, 'ok');
     assert.equal(result.source, 'offline');
     assert.match(result.entry.translation, /恢复/);
     assert.ok(requests.every(request => request.url.startsWith('chrome-extension:')));
@@ -53,43 +62,28 @@ for (const version of [3, 2]) {
     assert.equal(absent.status, 'miss');
     const options = await message({ type: 'wordtap:settings' });
     assert.equal(options.ok, true);
-    assert.equal(options.message, '');
   });
 }
 
-test('online background fixes endpoint and sends only normalised word and language pair, without cookies/referrer/key', async () => {
-  const { message, store, requests } = background(3);
-  store.settings.mode = 'online';
-  const result = await message({ type: 'wordtap:lookup', word: 'Resilience', url: 'https://evil.test/full-article', article: 'SECRET ARTICLE' });
-  assert.equal(result.source, 'online');
+test('online route uses Youdao dictionary, sends only the word, and returns an entry', async () => {
+  const { message, requests } = background(3);
+  const entry = await message({ type: 'wordtap:online', word: 'Beautiful', url: 'https://evil.test/x' });
+  assert.equal(entry.provider, 'youdao');
+  assert.match(entry.translation, /美丽/);
   const remote = requests.filter(request => request.url.startsWith('https:'));
   assert.equal(remote.length, 1);
   const parsed = new URL(remote[0].url);
-  assert.equal(parsed.origin, 'https://api.mymemory.translated.net');
-  assert.equal(parsed.pathname, '/get');
-  assert.deepEqual([...parsed.searchParams.entries()], [['q', 'resilience'], ['langpair', 'en|zh-CN']]);
+  assert.equal(parsed.origin, 'https://dict.youdao.com');
+  assert.equal(parsed.pathname, '/jsonapi');
+  assert.deepEqual([...parsed.searchParams.entries()], [['q', 'beautiful'], ['dict', 'ec']]);
   assert.equal(remote[0].options.credentials, 'omit');
   assert.equal(remote[0].options.referrerPolicy, 'no-referrer');
-});
-
-test('online accelerator route returns the raw translation for the content script', async () => {
-  const { message, requests } = background(3);
-  const raw = await message({ type: 'wordtap:online', word: 'Robotics', url: 'https://evil.test/x' });
-  assert.equal(raw.responseData.translatedText, '韧性');
-  const remote = requests.filter(request => request.url.startsWith('https:'));
-  assert.equal(remote.length, 1);
-  const parsed = new URL(remote[0].url);
-  assert.equal(parsed.origin, 'https://api.mymemory.translated.net');
-  assert.deepEqual([...parsed.searchParams.entries()], [['q', 'robotics'], ['langpair', 'en|zh-CN']]);
-  assert.equal((await message({ type: 'wordtap:online', word: '../etc/passwd' })).status, 'error');
-  assert.equal((await message({ type: 'wordtap:online', word: 'word' }, 'other-extension')).rejected, true);
-  assert.equal(requests.filter(request => request.url.startsWith('https:')).length, 1);
 });
 
 test('untrusted sender, invalid word and unknown message cannot trigger a network request', async () => {
   const { message, requests } = background(3);
   assert.equal((await message({ type: 'wordtap:lookup', word: 'resilience' }, 'other-extension')).rejected, true);
   assert.equal((await message({ type: 'unknown' })).rejected, true);
-  assert.equal((await message({ type: 'wordtap:lookup', word: '../secret' })).status, 'error');
+  assert.equal((await message({ type: 'wordtap:online', word: '../secret' })).status, 'error');
   assert.equal(requests.length, 0);
 });

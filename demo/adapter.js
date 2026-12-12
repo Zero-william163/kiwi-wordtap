@@ -23,15 +23,9 @@
 
   async function fetchOnline(word) {
     state.online.push(word);
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
-    try {
-      const url = new URL('https://api.mymemory.translated.net/get');
-      url.searchParams.set('q', word); url.searchParams.set('langpair', 'en|zh-CN');
-      const response = await fetch(url, { signal: controller.signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
-      if (!response.ok) throw new Error('在线服务暂不可用');
-      return await response.json();
-    } finally { clearTimeout(timeout); }
+    // The real extension asks the background (no CORS); this demo runs in the page,
+    // where Youdao has no CORS headers, so the failure is reported honestly.
+    return WordTapOnline.youdaoLookup(word);
   }
 
   // The content script builds its own engine at load time; wrap the factory so the
@@ -92,7 +86,12 @@
           list.forEach(key => { if (key in store) out[key] = store[key]; });
           setTimeout(() => callback(out), 0);
         },
-        set(values, callback) { Object.assign(store, values); setTimeout(() => callback && callback(), 0); }
+        set(values, callback) {
+          Object.assign(store, values);
+          const changes = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, { newValue: value }]));
+          listeners.forEach(listener => listener(changes, 'local'));
+          setTimeout(() => callback && callback(), 0);
+        }
       },
       onChanged: { addListener: listener => listeners.push(listener) }
     }

@@ -10,15 +10,17 @@ test('MV3 manifest ships only necessary permissions and all entry files exist', 
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json')));
   assert.equal(manifest.manifest_version, 3);
   assert.deepEqual(manifest.permissions, ['storage']);
-  assert.deepEqual(manifest.host_permissions, ['https://api.mymemory.translated.net/*']);
+  assert.deepEqual(manifest.host_permissions, ['https://dict.youdao.com/*']);
   const files = [manifest.background.service_worker, manifest.action.default_popup, manifest.options_ui.page,
     ...manifest.content_scripts.flatMap(script => script.js), ...Object.values(manifest.icons)];
   for (const file of files) assert.ok(fs.existsSync(path.join(root, file)), `Missing ${file}`);
+  assert.match(manifest.content_security_policy.extension_pages, /dict\.youdao\.com/);
   // The content script reads the dictionary itself, so shards must be web accessible — and nothing else.
   const exposed = manifest.web_accessible_resources.flatMap(item => item.resources);
   assert.deepEqual(exposed, ['dict/*.json'], 'only dictionary shards may be exposed to pages');
   assert.deepEqual(manifest.web_accessible_resources[0].matches, ['http://*/*', 'https://*/*']);
   assert.ok(manifest.content_scripts[0].js.includes('engine.js'), 'content script needs the shared engine');
+  assert.ok(manifest.content_scripts[0].js.includes('online.js'), 'content script needs the online provider for the no-background fallback');
   assert.ok(!manifest.content_scripts[0].js.includes('background.js'));
 });
 
