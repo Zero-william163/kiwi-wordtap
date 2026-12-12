@@ -1,5 +1,12 @@
 # 点词 · Kiwi 英汉阅读助手
 
+## 直接下载
+
+- 主包（Manifest V3）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.0.1.zip>
+- Kiwi 兼容包（Manifest V2）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.0.1-mv2.zip>
+
+两个包的 SHA-256 见 [dist/SHA256SUMS.txt](dist/SHA256SUMS.txt)。
+
 手机读英文新闻时，**轻点不认识的单词，在旁边显示中文释义**。不翻译整页，不需要拖动选中一大片。直接滑动仍按浏览器原来的方式阅读，弹窗随文章滚动收起。
 
 本轮已实现并生成安装包；尚未在用户的 Kiwi 版本内安装、以真实手指操作南华早报验收，不应把本地 WebView 结果当作已完成该验收。
