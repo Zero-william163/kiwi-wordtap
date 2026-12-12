@@ -9,6 +9,11 @@
   }
   if (chrome.runtime?.getManifest) $('version').textContent = chrome.runtime.getManifest().version;
   let settings = WordTapCore.cleanSettings({});
+  const voices = WordTapVoice.createVoiceManager({
+    synth: window.speechSynthesis, Utterance: window.SpeechSynthesisUtterance,
+    getLocal: keys => new Promise(resolve => chrome.storage.local.get(keys, resolve)),
+    setLocal: values => new Promise(resolve => chrome.storage.local.set(values, resolve))
+  });
   const radios = [...document.querySelectorAll('input[name="mode"]')];
   const linkWords = $('opt-linkwords'), debug = $('opt-debug'), testCard = $('opt-testcard');
 
@@ -36,6 +41,52 @@
       status.textContent = chrome.runtime.lastError ? '保存失败，请重试。' : '已保存，下一次点词立即生效';
       display(next);
     });
+  }
+
+  /* ---------- pronunciation ---------- */
+  function fillVoiceSelect(node, region, selected) {
+    const list = voices.voicesFor(region);
+    const items = [{ value: '', label: '自动选择（优先本地语音）' }].concat(list.map(voice => ({
+      value: voice.name, label: `${voice.name}（${voice.lang}${voice.localService === false ? '，网络语音' : ''}）`
+    })));
+    node.replaceChildren(...items.map(item => {
+      const option = document.createElement('option');
+      option.value = item.value;
+      option.textContent = item.label;
+      option.selected = item.value === (selected || '');
+      return option;
+    }));
+    node.disabled = !list.length;
+  }
+  function renderVoices() {
+    const status = voices.status();
+    $('voice-status').textContent = !status.supported
+      ? '当前浏览器不支持语音合成，发音按钮会隐藏。'
+      : `支持语音合成 · 共 ${status.total} 个语音，其中英语 ${status.english.length} 个 · 英式 ${status.uk.length} 个 · 美式 ${status.us.length} 个`
+        + (status.uk.length ? '' : '（未检测到英式语音，请在系统 TTS 中安装英语（英国））')
+        + (status.us.length ? '' : '（未检测到美式语音，请在系统 TTS 中安装英语（美国））');
+    fillVoiceSelect($('voice-uk'), 'uk', settings.voiceUK);
+    fillVoiceSelect($('voice-us'), 'us', settings.voiceUS);
+    const list = $('voice-list');
+    if (!status.english.length) {
+      list.replaceChildren(Object.assign(document.createElement('li'), { className: 'empty', textContent: '设备没有返回英语语音。' }));
+    } else {
+      list.replaceChildren(...status.english.map(text => {
+        const li = document.createElement('li');
+        li.textContent = text;
+        return li;
+      }));
+    }
+  }
+  async function testVoice(region) {
+    const out = $('voice-result');
+    out.textContent = '播放中…';
+    try {
+      const result = await voices.speak('beautiful', region, { voiceUK: settings.voiceUK, voiceUS: settings.voiceUS, rate: settings.rate });
+      out.textContent = `已播放：${result.voice}（${result.voiceLang}，语速 ${result.rate}）`;
+    } catch (error) {
+      out.textContent = error.message;
+    }
   }
 
   /* ---------- lists ---------- */
@@ -240,12 +291,15 @@
       : '暂无';
     renderErrors(stored.debugLog);
     renderTraces(stored.traces);
+    voices.ready().then(renderVoices).catch(() => renderVoices());
   }
 
   /* ---------- wiring ---------- */
   chrome.storage.local.get(['settings', 'favorites', 'history', 'debugLog', 'lastInjection', 'traces'], stored => {
     if (chrome.runtime.lastError) { status.textContent = '读取失败，请重新加载扩展。'; return; }
     display(stored.settings);
+    $('voice-rate').value = String(settings.rate);
+    $('rate-value').textContent = Number(settings.rate).toFixed(2);
     renderFavorites(stored.favorites);
     renderHistory(stored.history);
     renderDiagnostics(stored);
@@ -263,6 +317,7 @@
     if (changes.history) renderHistory(changes.history.newValue);
     if (changes.debugLog) renderErrors(changes.debugLog.newValue);
     if (changes.traces) renderTraces(changes.traces.newValue);
+    if (changes.settings) voices.ready().then(renderVoices).catch(() => {});
     if (changes.lastInjection) {
       const value = changes.lastInjection.newValue;
       $('diag-injection').textContent = value ? `已注入 · ${timeText(value.at)} · v${value.version || '?'} · ${String(value.href || '').slice(0, 60)}` : '还没有记录';
@@ -280,6 +335,15 @@
   $('clear-history').addEventListener('click', () => chrome.storage.local.set({ history: [] }));
   $('clear-favorites').addEventListener('click', () => chrome.storage.local.set({ favorites: {} }));
   $('clear-debug').addEventListener('click', () => chrome.storage.local.set({ debugLog: [], lastInjection: null, traces: [] }));
+  $('voice-uk').addEventListener('change', () => save({ voiceUK: $('voice-uk').value }));
+  $('voice-us').addEventListener('change', () => save({ voiceUS: $('voice-us').value }));
+  $('voice-rate').addEventListener('input', () => {
+    $('rate-value').textContent = Number($('voice-rate').value).toFixed(2);
+  });
+  $('voice-rate').addEventListener('change', () => save({ rate: Number($('voice-rate').value) }));
+  $('test-uk').addEventListener('click', () => testVoice('uk'));
+  $('test-us').addEventListener('click', () => testVoice('us'));
+  voices.onChange(event => { if (event.type === 'voices') renderVoices(); });
   $('test-offline').addEventListener('click', () => runOfflineTest());
   $('test-online').addEventListener('click', () => runOnlineTest());
   fetch('dict/meta.json').then(response => response.json()).then(meta => {

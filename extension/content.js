@@ -1,7 +1,7 @@
 /* Passive point-word interaction: never preventDefault, capture pointers, wrap article words, or lock scrolling. */
 (function () {
   'use strict';
-  const Core = globalThis.WordTapCore, Engine = globalThis.WordTapEngine;
+  const Core = globalThis.WordTapCore, Engine = globalThis.WordTapEngine, VoiceApi = globalThis.WordTapVoice;
   const runtime = globalThis.chrome?.runtime;
   if (!Core || !runtime?.getURL) return;
   const HOST_ID = 'wordtap-dictionary-popup';
@@ -14,7 +14,7 @@
   // touch gets extra pixel slack for finger jitter. Measured values are logged for each tap.
   const TAP_LIMITS = { touch: { maxMs: 450, maxPx: 14 }, pen: { maxMs: 450, maxPx: 12 }, mouse: { maxMs: 450, maxPx: 9 } };
 
-  let gesture = null, sequence = 0, lastWord = '', lastRaw = '', lastAnchor = null, viewportFrame = 0, lastLookupAt = 0;
+  let gesture = null, sequence = 0, lastWord = '', lastRaw = '', lastAnchor = null, lastAnchorScroll = null, viewportFrame = 0, lastLookupAt = 0;
   let backgroundRetryAt = 0;
   const activePointers = new Map();
   const STALE_POINTER_MS = 2500;
@@ -279,21 +279,73 @@
   definition.setAttribute('role', 'status');
   definition.setAttribute('aria-live', 'polite');
   const actions = el('div', 'actions');
-  const speakButton = el('button', '', '发音');
+  const ukButton = el('button', 'voice', '🇬🇧 英式');
+  const usButton = el('button', 'voice', '🇺🇸 美式');
   const favoriteButton = el('button', '', '收藏');
   const onlineButton = el('button', '', '联网补充');
   const settingsButton = el('button', '', '词典设置');
-  [speakButton, favoriteButton, onlineButton, settingsButton].forEach(button => { button.type = 'button'; });
-  actions.append(speakButton, favoriteButton, onlineButton, settingsButton);
+  [ukButton, usButton, favoriteButton, onlineButton, settingsButton].forEach(button => { button.type = 'button'; });
+  ukButton.setAttribute('aria-label', '播放英式英语发音');
+  usButton.setAttribute('aria-label', '播放美式英语发音');
+  actions.append(ukButton, usButton, favoriteButton, onlineButton, settingsButton);
   panel.append(heading, source, definition, notice, actions);
   shadow.append(style, panel);
   (document.body || document.documentElement).append(host);
-  speakButton.hidden = typeof speechSynthesis === 'undefined';
+  const speech = typeof window !== 'undefined' ? window.speechSynthesis : null;
+  const UtteranceCtor = typeof window !== 'undefined' ? window.SpeechSynthesisUtterance : null;
+  const voiceManager = VoiceApi && VoiceApi.createVoiceManager ? VoiceApi.createVoiceManager({
+    synth: speech, Utterance: UtteranceCtor, getLocal: storageGet, setLocal: storageSet
+  }) : null;
+  const voiceReady = Boolean(voiceManager && voiceManager.supported);
+  if (!voiceReady) {
+    ukButton.hidden = true;
+    usButton.hidden = true;
+    log('info', 'speech synthesis unavailable on this browser');
+  } else {
+    // Warm the voice list once so the first tap is not delayed by voiceschanged.
+    voiceManager.ready().catch(() => {});
+  }
 
   function hide() {
     sequence++;
+    // Closing the popup must also stop whatever the plugin is reading.
+    if (voiceManager) voiceManager.stop();
+    resetVoiceButtons();
     host.style.setProperty('display', 'none', 'important');
     lastWord = '';
+  }
+  function resetVoiceButtons() { if (voiceReady) markSpeaking(''); }
+  let speakingRegion = '';
+  function markSpeaking(region) {
+    ukButton.textContent = region === 'uk' ? '🇬🇧 播放中…' : '🇬🇧 英式';
+    usButton.textContent = region === 'us' ? '🇺🇸 播放中…' : '🇺🇸 美式';
+  }
+  async function speakWord(region) {
+    if (!voiceReady || !lastWord) return;
+    // Clicking the other region cancels the current utterance inside the manager.
+    markSpeaking(region);
+    speakingRegion = region;
+    try {
+      const result = await voiceManager.speak(lastWord, region, {
+        voiceUK: settings.voiceUK, voiceUS: settings.voiceUS, rate: settings.rate
+      });
+      if (trace) step('发音', true, `${region}: ${result.voice} (${result.voiceLang}) @${result.rate}`);
+      log('info', 'speech started', { region, word: result.word, voice: result.voice, voiceLang: result.voiceLang });
+      notice.textContent = `${region === 'uk' ? '英式' : '美式'}语音：${result.voice}（${result.voiceLang}）`;
+    } catch (error) {
+      if (trace) step('发音', false, error.message);
+      log('error', 'speech failed', { region, message: error.message });
+      notice.textContent = error.message;
+      markSpeaking('');
+    }
+  }
+  if (voiceReady) {
+    voiceManager.onChange(event => {
+      if (event.type === 'end' || event.type === 'error' || event.type === 'stop') markSpeaking('');
+      if (event.type === 'voices') log('info', 'voices loaded', { count: event.count });
+    });
+    ukButton.addEventListener('click', () => speakWord('uk'));
+    usButton.addEventListener('click', () => speakWord('us'));
   }
   function inPopup(event) { return event.composedPath().includes(host); }
   function isBlocked(event, allowLinks = false) {
@@ -323,6 +375,7 @@
     lastWord = word;
     lastRaw = display || word;
     lastAnchor = anchor;
+    lastAnchorScroll = { scrollX, scrollY };
     wordNode.textContent = lastRaw;
     phonetic.textContent = '';
     definition.replaceChildren();
@@ -346,7 +399,14 @@
     const matched = result.matched && result.matched !== word ? result.matched : '';
     const shown = options.raw || word;
     wordNode.textContent = matched ? `${shown} → ${matched}` : shown;
-    phonetic.textContent = entry.phonetic ? `/${entry.phonetic}/` : '';
+    const ukPhonetic = entry.ukPhonetic || '';
+    const usPhonetic = entry.usPhonetic || '';
+    const generic = entry.phonetic || '';
+    if (ukPhonetic || usPhonetic) {
+      phonetic.textContent = [ukPhonetic ? `英 /${ukPhonetic}/` : '', usPhonetic ? `美 /${usPhonetic}/` : ''].filter(Boolean).join('　');
+    } else {
+      phonetic.textContent = generic ? `/${generic}/（通用音标）` : '';
+    }
     const parts = [el('div', '', entry.translation || '词典没有提供释义。')];
     if (result.source === 'both' && result.onlineEntry?.translation) {
       parts.push(el('div', 'english', `在线参考：${result.onlineEntry.translation}`));
@@ -377,6 +437,7 @@
   async function lookup(word, anchor, online = false, options = {}) {
     const request = ++sequence;
     lastLookupAt = Date.now();
+    if (voiceManager) voiceManager.stop();
     const display = options.raw || word;
     const proper = options.proper === true;
     showState(word, anchor, display);
@@ -661,10 +722,21 @@
     if (selecting) scheduleSelection('keyboard', 380);
   }, { capture: true, passive: true });
 
+  // Document scrolls can fire with no real movement (reflow, sticky headers), so the
+  // page-level case compares positions. A nested scroller that moves is always real.
   document.addEventListener('scroll', event => {
     if (event.composedPath().includes(host)) return;
-    if (gesture) gesture.cancelled = true;
-    hide();
+    const moved = g => Math.abs(scrollY - (g?.scrollY || 0)) > 2 || Math.abs(scrollX - (g?.scrollX || 0)) > 2;
+    const target = event.target;
+    const pageLevel = !target || target === document || target === document.documentElement ||
+      target === document.scrollingElement || target === window;
+    if (!pageLevel) {
+      if (gesture) gesture.cancelled = true;
+      hide();
+      return;
+    }
+    if (gesture && moved(gesture)) gesture.cancelled = true;
+    if (host.style.display !== 'none' && lastAnchorScroll && moved(lastAnchorScroll)) hide();
   }, { capture: true, passive: true });
   document.addEventListener('contextmenu', () => { gesture = null; hide(); }, { capture: true, passive: true });
   document.addEventListener('keydown', event => { if (event.key === 'Escape') hide(); });
@@ -687,16 +759,6 @@
   favoriteButton.addEventListener('click', () => {
     if (!state.entry) return;
     favoriteButton.textContent = saveFavorite(state.entry) ? '已收藏' : '收藏';
-  });
-  speakButton.addEventListener('click', () => {
-    if (!lastWord || typeof speechSynthesis === 'undefined') return;
-    try {
-      speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(lastWord);
-      utterance.lang = 'en-US';
-      utterance.rate = 0.9;
-      speechSynthesis.speak(utterance);
-    } catch (error) { log('error', 'speech synthesis failed', error.message); }
   });
   settingsButton.addEventListener('click', async () => {
     try { await askBackground({ type: 'wordtap:settings' }, 4000); }

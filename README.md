@@ -2,9 +2,9 @@
 
 ## 直接下载
 
-- 主包（Manifest V3）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.2.1.zip>
-- Kiwi 兼容包（Manifest V2）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.2.1-mv2.zip>
-- 自查包（排查“点了没反应”）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.2.1-diag-mv2.zip>
+- 主包（Manifest V3）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.3.0.zip>
+- Kiwi 兼容包（Manifest V2）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.3.0-mv2.zip>
+- 自查包（排查“点了没反应”）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.3.0-diag-mv2.zip>
 
 SHA-256 见 [dist/SHA256SUMS.txt](dist/SHA256SUMS.txt)。
 
@@ -73,6 +73,17 @@ SHA-256 见 [dist/SHA256SUMS.txt](dist/SHA256SUMS.txt)。
 - 本扩展只读指针事件（capture + passive），不 `preventDefault` / `stopPropagation`，不捕获指针、不清除选区、不改写正文，可与 Bypass Paywalls、广告拦截、字幕翻译共存。
 - 唯一会互相干扰的情况：别的扩展在正文上盖了**固定定位且自身含文字**的浮层，点击命中该层。自查包会点名是哪个元素。
 - 不要同时保留两份「点词」，后注入的那份会因为弹窗元素已存在而退出。
+
+## 1.3.0：英式 / 美式双发音
+
+- 弹窗里原来的「发音」拆成 **🇬🇧 英式** 和 **🇺🇸 美式** 两个按钮，各自调用对应地区的真实语音。
+- 新增独立模块 `voice-manager.js`：检测 SpeechSynthesis、等待 `voiceschanged`、按 `en-GB` / `en-US` 匹配语音、优先本地语音、支持用户指定、播放前 `cancel()`、返回实际使用的 `voice.name` 与 `voice.lang`。
+- **不会拿另一种口音冒充**：设备没有 en-GB 就明确提示「请安装英语（英国）语音」，不会用 en-US 代替。
+- 播放中按钮显示「播放中…」；切换地区会先停掉上一段；关闭弹窗 / 滚动 / 换词都会停止朗读。
+- 设置页新增「发音设置」：英式/美式默认语音（按设备实际列表动态生成）、语速 0.7–1.2（默认 0.9）、测试按钮（显示实际使用的语音名与语言）、已安装英语语音列表。
+- 音标不再假装区分地区：ECDICT 只提供一个通用音标时标注「通用音标」；数据结构已支持 `ukPhonetic` / `usPhonetic`，有数据才显示。
+
+语音来自设备自带的 TTS 引擎：设备没装对应语音时按钮会给出明确提示，而不是播放错误的口音。
 
 ## 1.2.1 修了什么
 

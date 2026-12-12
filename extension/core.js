@@ -5,7 +5,16 @@
   else root.WordTapCore = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
-  const DEFAULT_SETTINGS = Object.freeze({ mode: 'auto', debug: false, linkWords: false, testCard: false });
+  const DEFAULT_SETTINGS = Object.freeze({
+    mode: 'auto', debug: false, linkWords: false, testCard: false,
+    voiceUK: '', voiceUS: '', rate: 0.9
+  });
+  const RATE_MIN = 0.7, RATE_MAX = 1.2;
+  function cleanRate(value) {
+    const rate = Number(value);
+    if (!Number.isFinite(rate)) return DEFAULT_SETTINGS.rate;
+    return Math.min(RATE_MAX, Math.max(RATE_MIN, Math.round(rate * 100) / 100));
+  }
   // Latin script letters, including accents (café, naïve, über) and other Latin-1/Extended ranges.
   const LETTER = 'A-Za-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u024F\\u1E00-\\u1EFF';
   const TOKEN = new RegExp(`[${LETTER}]+(?:['’‘\\-‐‑–][${LETTER}]+)*`, 'g');
@@ -77,7 +86,10 @@
       mode: ['auto', 'offline', 'online', 'both'].includes(input?.mode) ? input.mode : 'auto',
       debug: input?.debug === true,
       linkWords: input?.linkWords === true,
-      testCard: input?.testCard === true
+      testCard: input?.testCard === true,
+      voiceUK: typeof input?.voiceUK === 'string' ? input.voiceUK : '',
+      voiceUS: typeof input?.voiceUS === 'string' ? input.voiceUS : '',
+      rate: cleanRate(input?.rate)
     };
   }
   // 'both' compares offline and online, so it shards like the offline path.
@@ -98,6 +110,6 @@
   }
   return Object.freeze({
     DEFAULT_SETTINGS, normalizeWord, asciiFold, wordAt, selectionQuery, isProperNoun, isTap,
-    cleanSettings, shardKey, placePopup
+    cleanSettings, cleanRate, shardKey, placePopup
   });
 });

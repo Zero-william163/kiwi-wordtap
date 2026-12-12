@@ -17,3 +17,11 @@
 .diag dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
 .row{display:flex;gap:8px;flex-wrap:wrap}
 .row button{flex:1 1 40%}
+
+
+/* pronunciation settings */
+.field{display:block;margin:9px 0;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.field>span{display:block;font-weight:600;font-size:13px;margin-bottom:6px}
+.field select{width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:14px;background:var(--card);color:var(--ink)}
+.field input[type=range]{width:100%;min-height:44px;accent-color:var(--accent)}
+#voice-result:empty{display:none}

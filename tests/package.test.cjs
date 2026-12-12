@@ -21,6 +21,7 @@ test('MV3 manifest ships only necessary permissions and all entry files exist', 
   assert.deepEqual(manifest.web_accessible_resources[0].matches, ['http://*/*', 'https://*/*']);
   assert.ok(manifest.content_scripts[0].js.includes('engine.js'), 'content script needs the shared engine');
   assert.ok(!manifest.content_scripts[0].js.includes('online.js'), 'the page must never fetch the dictionary site itself');
+  assert.ok(manifest.content_scripts[0].js.includes('voice-manager.js'), 'pronunciation needs the voice manager');
   assert.match(fs.readFileSync(path.join(root, 'background.js'), 'utf8'), /online\.js/, 'background must load the provider');
   assert.ok(!manifest.content_scripts[0].js.includes('background.js'));
 });
