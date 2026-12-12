@@ -1,7 +1,7 @@
 /* Passive point-word interaction: never preventDefault, capture pointers, wrap article words, or lock scrolling. */
 (function () {
   'use strict';
-  const Core = globalThis.WordTapCore, Engine = globalThis.WordTapEngine, VoiceApi = globalThis.WordTapVoice;
+  const Core = globalThis.WordTapCore, Engine = globalThis.WordTapEngine, VoiceApi = globalThis.WordTapVoice, AudioApi = globalThis.WordTapAudio;
   const runtime = globalThis.chrome?.runtime;
   if (!Core || !runtime?.getURL) return;
   const HOST_ID = 'wordtap-dictionary-popup';
@@ -296,13 +296,17 @@
   const voiceManager = VoiceApi && VoiceApi.createVoiceManager ? VoiceApi.createVoiceManager({
     synth: speech, Utterance: UtteranceCtor, getLocal: storageGet, setLocal: storageSet
   }) : null;
+  const audioController = AudioApi && AudioApi.createAudioController ? AudioApi.createAudioController({
+    AudioCtor: typeof window !== 'undefined' ? window.Audio : null
+  }) : null;
+  const audioReady = Boolean(audioController);
   const voiceReady = Boolean(voiceManager && voiceManager.supported);
-  if (!voiceReady) {
+  if (!audioReady && !voiceReady) {
     ukButton.hidden = true;
     usButton.hidden = true;
     log('info', 'speech synthesis unavailable on this browser');
-  } else {
-    // Warm the voice list once so the first tap is not delayed by voiceschanged.
+  } else if (voiceManager) {
+    // Warm the voice list once so switching to the local engine is instant.
     voiceManager.ready().catch(() => {});
   }
 
@@ -310,6 +314,7 @@
     sequence++;
     // Closing the popup must also stop whatever the plugin is reading.
     if (voiceManager) voiceManager.stop();
+    if (audioController) audioController.stop();
     resetVoiceButtons();
     host.style.setProperty('display', 'none', 'important');
     lastWord = '';
@@ -321,29 +326,60 @@
     usButton.textContent = region === 'us' ? '🇺🇸 播放中…' : '🇺🇸 美式';
   }
   async function speakWord(region) {
-    if (!voiceReady || !lastWord) return;
-    // Clicking the other region cancels the current utterance inside the manager.
+    if (!lastWord) return;
+    const source = settings.voiceSource === 'local' ? 'local' : 'online';
     markSpeaking(region);
-    speakingRegion = region;
+    if (source === 'local') {
+      if (!voiceReady) {
+        notice.textContent = '本地语音不可用：当前浏览器没有语音合成。可在设置里改用「在线有道音频」。';
+        markSpeaking('');
+        return;
+      }
+      try {
+        const result = await voiceManager.speak(lastWord, region, {
+          voiceUK: settings.voiceUK, voiceUS: settings.voiceUS, rate: settings.rate
+        });
+        if (trace) step('发音', true, `local ${region}: ${result.voice} (${result.voiceLang})`);
+        log('info', 'speech started', { source, region, voice: result.voice, voiceLang: result.voiceLang });
+        notice.textContent = `${region === 'uk' ? '英式' : '美式'}本地语音：${result.voice}（${result.voiceLang}）`;
+      } catch (error) {
+        if (trace) step('发音', false, error.message);
+        log('error', 'speech failed', { source, region, message: error.message });
+        notice.textContent = error.message;
+        markSpeaking('');
+      }
+      return;
+    }
+    if (!audioReady) {
+      notice.textContent = '当前浏览器不支持音频播放，无法使用在线发音。';
+      markSpeaking('');
+      return;
+    }
     try {
-      const result = await voiceManager.speak(lastWord, region, {
-        voiceUK: settings.voiceUK, voiceUS: settings.voiceUS, rate: settings.rate
-      });
-      if (trace) step('发音', true, `${region}: ${result.voice} (${result.voiceLang}) @${result.rate}`);
-      log('info', 'speech started', { region, word: result.word, voice: result.voice, voiceLang: result.voiceLang });
-      notice.textContent = `${region === 'uk' ? '英式' : '美式'}语音：${result.voice}（${result.voiceLang}）`;
+      const result = await audioController.play(lastWord, region, { rate: settings.rate });
+      if (trace) step('发音', true, `online ${region}: ${result.url}`);
+      log('info', 'online audio started', { region, word: result.word, url: result.url, duration: result.duration });
+      notice.textContent = `有道在线发音 · ${region === 'uk' ? '英式' : '美式'}`
+        + (result.duration ? `（${result.duration.toFixed(1)} 秒）` : '');
     } catch (error) {
       if (trace) step('发音', false, error.message);
-      log('error', 'speech failed', { region, message: error.message });
-      notice.textContent = error.message;
+      log('error', 'online audio failed', { region, message: error.message, code: error.code });
+      notice.textContent = error.message + '（再点一次可重试）';
       markSpeaking('');
     }
+  }
+  if (audioReady) {
+    audioController.onChange(event => {
+      if (event.type === 'ended' || event.type === 'error' || event.type === 'stop') markSpeaking('');
+    });
   }
   if (voiceReady) {
     voiceManager.onChange(event => {
       if (event.type === 'end' || event.type === 'error' || event.type === 'stop') markSpeaking('');
       if (event.type === 'voices') log('info', 'voices loaded', { count: event.count });
     });
+  }
+  if (audioReady || voiceReady) {
     ukButton.addEventListener('click', () => speakWord('uk'));
     usButton.addEventListener('click', () => speakWord('us'));
   }
@@ -438,6 +474,7 @@
     const request = ++sequence;
     lastLookupAt = Date.now();
     if (voiceManager) voiceManager.stop();
+    if (audioController) audioController.stop();
     const display = options.raw || word;
     const proper = options.proper === true;
     showState(word, anchor, display);

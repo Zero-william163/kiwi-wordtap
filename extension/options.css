@@ -25,3 +25,6 @@
 .field select{width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:14px;background:var(--card);color:var(--ink)}
 .field input[type=range]{width:100%;min-height:44px;accent-color:var(--accent)}
 #voice-result:empty{display:none}
+
+.radio{display:flex;gap:10px;align-items:flex-start;padding:8px 0;cursor:pointer}
+.radio input{width:19px;height:19px;accent-color:var(--accent);margin:2px 0;flex:none}

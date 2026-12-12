@@ -7,7 +7,7 @@
   'use strict';
   const DEFAULT_SETTINGS = Object.freeze({
     mode: 'auto', debug: false, linkWords: false, testCard: false,
-    voiceUK: '', voiceUS: '', rate: 0.9
+    voiceSource: 'online', voiceUK: '', voiceUS: '', rate: 0.9
   });
   const RATE_MIN = 0.7, RATE_MAX = 1.2;
   function cleanRate(value) {
@@ -87,6 +87,7 @@
       debug: input?.debug === true,
       linkWords: input?.linkWords === true,
       testCard: input?.testCard === true,
+      voiceSource: input?.voiceSource === 'local' ? 'local' : 'online',
       voiceUK: typeof input?.voiceUK === 'string' ? input.voiceUK : '',
       voiceUS: typeof input?.voiceUS === 'string' ? input.voiceUS : '',
       rate: cleanRate(input?.rate)

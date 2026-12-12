@@ -34,9 +34,9 @@ test('a stationary short tap looks up; swipe, long press, cancel and pinch do no
 });
 
 test('settings only choose dictionary strategy; there is no extra enable switch', () => {
-  assert.deepEqual(Core.cleanSettings({ mode: 'invalid', enabled: false }), { mode: 'auto', debug: false, linkWords: false, testCard: false, voiceUK: '', voiceUS: '', rate: 0.9 });
-  assert.deepEqual(Core.cleanSettings({ mode: 'offline' }), { mode: 'offline', debug: false, linkWords: false, testCard: false, voiceUK: '', voiceUS: '', rate: 0.9 });
-  assert.deepEqual(Core.cleanSettings({ mode: 'both', debug: true, linkWords: true, testCard: false, voiceUK: '', voiceUS: '', rate: 0.9 }), { mode: 'both', debug: true, linkWords: true, testCard: false, voiceUK: '', voiceUS: '', rate: 0.9 });
+  assert.deepEqual(Core.cleanSettings({ mode: 'invalid', enabled: false }), { mode: 'auto', debug: false, linkWords: false, testCard: false, voiceSource: 'online', voiceUK: '', voiceUS: '', rate: 0.9 });
+  assert.deepEqual(Core.cleanSettings({ mode: 'offline' }), { mode: 'offline', debug: false, linkWords: false, testCard: false, voiceSource: 'online', voiceUK: '', voiceUS: '', rate: 0.9 });
+  assert.deepEqual(Core.cleanSettings({ mode: 'both', debug: true, linkWords: true, testCard: false, voiceSource: 'online', voiceUK: '', voiceUS: '', rate: 0.9 }), { mode: 'both', debug: true, linkWords: true, testCard: false, voiceSource: 'online', voiceUK: '', voiceUS: '', rate: 0.9 });
 });
 
 test('positions the compact popup inside a small phone viewport', () => {

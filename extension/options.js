@@ -9,6 +9,9 @@
   }
   if (chrome.runtime?.getManifest) $('version').textContent = chrome.runtime.getManifest().version;
   let settings = WordTapCore.cleanSettings({});
+  const audio = WordTapAudio.createAudioController({
+    AudioCtor: typeof window !== 'undefined' ? window.Audio : null
+  });
   const voices = WordTapVoice.createVoiceManager({
     synth: window.speechSynthesis, Utterance: window.SpeechSynthesisUtterance,
     getLocal: keys => new Promise(resolve => chrome.storage.local.get(keys, resolve)),
@@ -16,6 +19,7 @@
   });
   const radios = [...document.querySelectorAll('input[name="mode"]')];
   const linkWords = $('opt-linkwords'), debug = $('opt-debug'), testCard = $('opt-testcard');
+  const sourceRadios = [...document.querySelectorAll('input[name="voice-source"]')];
 
   const timeText = ms => {
     if (!ms) return '暂无';
@@ -33,6 +37,8 @@
     linkWords.checked = settings.linkWords;
     debug.checked = settings.debug;
     testCard.checked = settings.testCard;
+    sourceRadios.forEach(radio => { radio.checked = radio.value === settings.voiceSource; });
+    $('local-voice-settings').hidden = settings.voiceSource !== 'local';
     status.textContent = '设置已就绪';
   }
   function save(patch) {
@@ -60,11 +66,15 @@
   }
   function renderVoices() {
     const status = voices.status();
-    $('voice-status').textContent = !status.supported
-      ? '当前浏览器不支持语音合成，发音按钮会隐藏。'
-      : `支持语音合成 · 共 ${status.total} 个语音，其中英语 ${status.english.length} 个 · 英式 ${status.uk.length} 个 · 美式 ${status.us.length} 个`
-        + (status.uk.length ? '' : '（未检测到英式语音，请在系统 TTS 中安装英语（英国））')
-        + (status.us.length ? '' : '（未检测到美式语音，请在系统 TTS 中安装英语（美国））');
+    const audioOk = audio.status().supported;
+    const parts = [];
+    parts.push(audioOk ? '在线发音：可用（有道音频，无需安装语音包）' : '在线发音：不支持音频播放');
+    parts.push(status.supported
+      ? `本地语音：共 ${status.total} 个，英语 ${status.english.length} 个（英式 ${status.uk.length} / 美式 ${status.us.length}）`
+      : '本地语音：当前浏览器不支持语音合成');
+    if (settings.voiceSource === 'online' && audioOk) parts.push('当前使用在线音频');
+    if (settings.voiceSource === 'local') parts.push('当前使用本地语音');
+    $('voice-status').textContent = parts.join(' · ');
     fillVoiceSelect($('voice-uk'), 'uk', settings.voiceUK);
     fillVoiceSelect($('voice-us'), 'us', settings.voiceUS);
     const list = $('voice-list');
@@ -82,8 +92,14 @@
     const out = $('voice-result');
     out.textContent = '播放中…';
     try {
-      const result = await voices.speak('beautiful', region, { voiceUK: settings.voiceUK, voiceUS: settings.voiceUS, rate: settings.rate });
-      out.textContent = `已播放：${result.voice}（${result.voiceLang}，语速 ${result.rate}）`;
+      if (settings.voiceSource === 'local') {
+        const result = await voices.speak('beautiful', region, { voiceUK: settings.voiceUK, voiceUS: settings.voiceUS, rate: settings.rate });
+        out.textContent = `已播放本地语音：${result.voice}（${result.voiceLang}，语速 ${result.rate}）`;
+      } else {
+        const result = await audio.play('beautiful', region, { rate: settings.rate });
+        out.textContent = `已播放在线音频：${region === 'uk' ? '英式' : '美式'} · ${result.provider}`
+          + (result.duration ? ` · ${result.duration.toFixed(1)} 秒` : '');
+      }
     } catch (error) {
       out.textContent = error.message;
     }
@@ -327,6 +343,7 @@
   linkWords.addEventListener('change', () => save({ linkWords: linkWords.checked }));
   debug.addEventListener('change', () => save({ debug: debug.checked }));
   testCard.addEventListener('change', () => save({ testCard: testCard.checked }));
+  sourceRadios.forEach(radio => radio.addEventListener('change', () => { if (radio.checked) save({ voiceSource: radio.value }); }));
   $('clear-cache').addEventListener('click', () => {
     chrome.storage.local.remove('onlineCache', () => {
       $('cache-status').textContent = chrome.runtime.lastError ? '清除失败，请重试。' : '已清除联网缓存，离线词典不受影响。';

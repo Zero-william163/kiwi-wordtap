@@ -2,9 +2,9 @@
 
 ## 直接下载
 
-- 主包（Manifest V3）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.3.0.zip>
-- Kiwi 兼容包（Manifest V2）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.3.0-mv2.zip>
-- 自查包（排查“点了没反应”）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.3.0-diag-mv2.zip>
+- 主包（Manifest V3）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.4.0.zip>
+- Kiwi 兼容包（Manifest V2）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.4.0-mv2.zip>
+- 自查包（排查“点了没反应”）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.4.0-diag-mv2.zip>
 
 SHA-256 见 [dist/SHA256SUMS.txt](dist/SHA256SUMS.txt)。
 
@@ -73,6 +73,16 @@ SHA-256 见 [dist/SHA256SUMS.txt](dist/SHA256SUMS.txt)。
 - 本扩展只读指针事件（capture + passive），不 `preventDefault` / `stopPropagation`，不捕获指针、不清除选区、不改写正文，可与 Bypass Paywalls、广告拦截、字幕翻译共存。
 - 唯一会互相干扰的情况：别的扩展在正文上盖了**固定定位且自身含文字**的浮层，点击命中该层。自查包会点名是哪个元素。
 - 不要同时保留两份「点词」，后注入的那份会因为弹窗元素已存在而退出。
+
+## 1.4.0：在线原声发音（默认）
+
+- 发音默认改用**有道词典的原声 MP3**：英式 `type=1`、美式 `type=2`，不需要安装系统英语语音包。
+- 独立 `audio-provider.js`：HTMLAudioElement 直接播放，不 fetch 成 Blob、不设 `crossOrigin`、不把音频当 JSON。
+- 统一音频控制器：同一时刻只播一段；切换地区/换词/关闭弹窗都会先停；同一单词同一声道复用元素（最多缓存 6 个）。
+- 失败分成具体原因：网络失败、地址不可用/无资源、返回的不是音频、浏览器拦截自动播放、加载超时——不再说“没有检测到系统发音”。
+- **本地 TTS 变成可选备用**：设置页「发音来源」可在「在线有道音频（默认）」和「本地系统语音」之间切换。
+- 语速 0.7–1.2 对在线音频同样生效（`audio.playbackRate`）。
+- 已知限制：若目标网页的 CSP 禁止 `media-src` 远程媒体，音频会被浏览器拦下；此时会提示“地址不可用或页面禁止加载远程媒体”。备选方案是用扩展自身页面做播放容器（尚未实现）。
 
 ## 1.3.0：英式 / 美式双发音
 
