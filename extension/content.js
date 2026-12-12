@@ -788,10 +788,18 @@
     if (changes.favorites) { favorites = changes.favorites.newValue || favorites; if (lastWord) favoriteButton.textContent = favorites[lastWord] ? '已收藏' : '收藏'; }
   });
   closeButton.addEventListener('click', hide);
-  onlineButton.addEventListener('click', () => {
-    if (!lastWord || !lastAnchor) return;
-    onlineButton.textContent = '联网补充';
-    lookup(lastWord, lastAnchor, true, { origin: 'online-button', raw: lastRaw, proper: Core.isProperNoun(lastRaw) });
+  onlineButton.addEventListener('click', async () => {
+    if (!lastWord || !lastAnchor || onlineButton.disabled) return;
+    onlineButton.disabled = true;
+    onlineButton.textContent = '正在联网…';
+    try {
+      await lookup(lastWord, lastAnchor, true, {
+        origin: 'online-button', raw: lastRaw, proper: Core.isProperNoun(lastRaw)
+      });
+    } finally {
+      onlineButton.disabled = false;
+      if (onlineButton.textContent === '正在联网…') onlineButton.textContent = '联网补充';
+    }
   });
   favoriteButton.addEventListener('click', () => {
     if (!state.entry) return;

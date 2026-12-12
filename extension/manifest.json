@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "点词 · 英汉阅读助手",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "轻点英文单词弹出中文释义，滑动阅读不误触。附带离线英汉词典，可免 API Key 联网查词。",
   "permissions": [
     "storage"

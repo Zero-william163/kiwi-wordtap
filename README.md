@@ -2,9 +2,9 @@
 
 ## 直接下载
 
-- 主包（Manifest V3）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.4.0.zip>
-- Kiwi 兼容包（Manifest V2）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.4.0-mv2.zip>
-- 自查包（排查“点了没反应”）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.4.0-diag-mv2.zip>
+- 主包（Manifest V3）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.4.1.zip>
+- Kiwi 兼容包（Manifest V2）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.4.1-mv2.zip>
+- 自查包（排查“点了没反应”）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.4.1-diag-mv2.zip>
 
 SHA-256 见 [dist/SHA256SUMS.txt](dist/SHA256SUMS.txt)。
 
@@ -73,6 +73,14 @@ SHA-256 见 [dist/SHA256SUMS.txt](dist/SHA256SUMS.txt)。
 - 本扩展只读指针事件（capture + passive），不 `preventDefault` / `stopPropagation`，不捕获指针、不清除选区、不改写正文，可与 Bypass Paywalls、广告拦截、字幕翻译共存。
 - 唯一会互相干扰的情况：别的扩展在正文上盖了**固定定位且自身含文字**的浮层，点击命中该层。自查包会点名是哪个元素。
 - 不要同时保留两份「点词」，后注入的那份会因为弹窗元素已存在而退出。
+
+## 1.4.1：修「联网补充」点了没反应
+
+`engine.js` 在「离线优先」模式下拿到离线词条就直接返回，**忽略**了按钮传来的“强制联网”标记，于是点击只会重绘一次弹窗、不发任何请求（看起来就是闪一下）。
+
+- 强制联网时不再走离线短路，真正向后台请求在线词条。
+- 请求期间按钮显示「正在联网…」并禁用以防连点。
+- 失败时保留离线释义并写明「联网未成功，已显示离线释义。」，按钮回到「联网补充」可重试。
 
 ## 1.4.0：在线原声发音（默认）
 

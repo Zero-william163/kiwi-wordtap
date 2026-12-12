@@ -136,7 +136,9 @@
           notice: localError || (onlineSettled.error && sources.includes('offline') ? '在线词典暂时不可用，已显示离线释义。' : '')
         };
       }
-      if (mode !== 'online' && local) {
+      // forceOnline comes from the popup's「联网补充」button: an offline hit must not
+      // short-circuit it, otherwise the button does nothing at all.
+      if (mode !== 'online' && local && !forceOnline) {
         return { status: 'ok', word, mode, source: 'offline', ...local };
       }
       if (mode === 'offline') {

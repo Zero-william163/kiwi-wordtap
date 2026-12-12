@@ -127,3 +127,28 @@ test('lemmatises common inflections and keeps the clicked word', async () => {
     assert.equal(result.word, word, 'the clicked word must be kept');
   }
 });
+
+test('forced online lookup is not short-circuited by an offline hit', async () => {
+  const { engine, calls } = fixture('auto');
+  const plain = await engine.lookup('resilience');
+  assert.equal(plain.source, 'offline');
+  assert.equal(calls.filter(call => call.startsWith('online:')).length, 0);
+
+  const forced = await engine.lookup('resilience', { online: true });
+  assert.equal(forced.source, 'online', 'the 联网补充 button must really ask the online dictionary');
+  assert.equal(calls.filter(call => call.startsWith('online:')).length, 1);
+});
+
+test('a failing forced online lookup keeps the offline entry and says why', async () => {
+  const engine = createEngine({
+    core: Core,
+    getLocal: async () => ({ settings: { mode: 'auto' }, onlineCache: {} }),
+    setLocal: async () => {},
+    loadShard: async () => ({ entries: { resilience: { word: 'resilience', translation: '韧性' } }, aliases: {} }),
+    fetchOnline: async () => { throw new Error('网络不可达'); }
+  });
+  const result = await engine.lookup('resilience', { online: true });
+  assert.equal(result.status, 'ok');
+  assert.equal(result.source, 'offline');
+  assert.match(result.notice, /联网未成功/);
+});
