@@ -1,7 +1,7 @@
 /* Passive point-word interaction: never preventDefault, capture pointers, wrap article words, or lock scrolling. */
 (function () {
   'use strict';
-  const Core = globalThis.WordTapCore, Engine = globalThis.WordTapEngine, Online = globalThis.WordTapOnline;
+  const Core = globalThis.WordTapCore, Engine = globalThis.WordTapEngine;
   const runtime = globalThis.chrome?.runtime;
   if (!Core || !runtime?.getURL) return;
   const HOST_ID = 'wordtap-dictionary-popup';
@@ -14,7 +14,7 @@
   // touch gets extra pixel slack for finger jitter. Measured values are logged for each tap.
   const TAP_LIMITS = { touch: { maxMs: 450, maxPx: 14 }, pen: { maxMs: 450, maxPx: 12 }, mouse: { maxMs: 450, maxPx: 9 } };
 
-  let gesture = null, sequence = 0, lastWord = '', lastAnchor = null, viewportFrame = 0, lastLookupAt = 0;
+  let gesture = null, sequence = 0, lastWord = '', lastRaw = '', lastAnchor = null, viewportFrame = 0, lastLookupAt = 0;
   let backgroundRetryAt = 0;
   const activePointers = new Map();
   const STALE_POINTER_MS = 2500;
@@ -148,6 +148,57 @@
       } catch (error) { finish(error); }
     });
   }
+  /* Background health: one cheap ping tells "worker never started" apart from
+     "worker started but the dictionary request failed". */
+  let backgroundState = { checkedAt: 0, ok: false, message: '' };
+  async function probeBackground(force = false) {
+    if (!force && Date.now() - backgroundState.checkedAt < 30000) return backgroundState;
+    const started = Date.now();
+    try {
+      const pong = await askBackground({ type: 'wordtap:ping' }, 2000);
+      backgroundState = { checkedAt: Date.now(), ok: pong?.ok === true, message: '', ms: Date.now() - started, version: pong?.version || '' };
+    } catch (error) {
+      backgroundState = { checkedAt: Date.now(), ok: false, message: error.message, ms: Date.now() - started };
+    }
+    log(backgroundState.ok ? 'info' : 'error', 'background probe',
+      { ok: backgroundState.ok, ms: backgroundState.ms, message: backgroundState.message });
+    return backgroundState;
+  }
+  async function backgroundFailure(word) {
+    const state = await probeBackground(true);
+    if (state.ok) return null;
+    return classifyBackgroundError(state.message || '后台无响应', word);
+  }
+  function classifyBackgroundError(message, word) {
+    const text = String(message || '');
+    let detail;
+    if (/Receiving end does not exist|Could not establish connection|Extension context invalidated/i.test(text)) {
+      detail = '扩展后台未启动：Kiwi 没有运行 MV3 Service Worker。离线词典不受影响；需要在线请安装 MV2 兼容包。';
+    } else if (/message port closed|The message port closed/i.test(text)) {
+      detail = '后台在处理完请求前被浏览器关闭（Service Worker 被挂起）。请重试；反复出现请用 MV2 兼容包。';
+    } else if (/后台无响应|timeout/i.test(text)) {
+      detail = '后台 2 秒内没有响应，可能正在启动或被系统挂起。请点「重试联网」。';
+    } else if (/HTTP 429|过于频繁/.test(text)) {
+      detail = '有道词典返回 429（请求过于频繁），请稍后再试。';
+    } else if (/HTTP 403/.test(text)) {
+      detail = '有道词典返回 403（拒绝访问），可能触发了网站限制。';
+    } else if (/HTTP 5\d\d/.test(text)) {
+      detail = '有道词典服务器错误（' + text + '），请稍后再试。';
+    } else if (/超时/.test(text)) {
+      detail = '在线词典请求超时（8 秒）。';
+    } else if (/Failed to fetch|NetworkError|Load failed/i.test(text)) {
+      detail = '网络请求失败（可能断网或对方不可达）；离线词典仍然可用。';
+    } else if (/未收录/.test(text)) {
+      detail = '有道词典未收录「' + word + '」。';
+    } else {
+      detail = '在线请求失败：' + (text || '未知原因');
+    }
+    const error = new Error(detail);
+    error.background = !backgroundState.ok;
+    error.code = text;
+    return error;
+  }
+
   const engine = Engine?.createEngine ? Engine.createEngine({
     core: Core, getLocal: storageGet, setLocal: storageSet,
     loadShard: async prefix => {
@@ -159,19 +210,14 @@
       }
       return response.json();
     },
-    // The dictionary site has no CORS headers, so the extension background must make
-    // the request. If it is unavailable, say so instead of failing silently.
+    // The dictionary site sends no CORS headers, so the request MUST run in the
+    // extension background. Falling back to a page request would only ever fail with
+    // an opaque CORS error, so the failure is classified and reported instead.
     fetchOnline: async word => {
-      if (Date.now() >= backgroundRetryAt) {
-        try { return await askBackground({ type: 'wordtap:online', word }, 9000); }
-        catch (error) {
-          backgroundRetryAt = Date.now() + 5 * 60 * 1000;
-          log('error', 'online dictionary request failed', error.message);
-        }
-      }
-      if (!Online) throw new Error('在线词典需要扩展后台（Kiwi 请安装 MV2 兼容包）');
-      try { return await Online.youdaoLookup(word); }
-      catch (error) { throw new Error('在线词典请求被浏览器限制（CORS）。请在设置里改用 MV2 兼容包。'); }
+      const failure = await backgroundFailure(word);
+      if (failure) throw failure;
+      return await askBackground({ type: 'wordtap:online', word }, 9000)
+        .catch(error => { throw classifyBackgroundError(error.message, word); });
     }
   }) : null;
   log('info', engine ? 'dictionary manager initialized' : 'dictionary manager unavailable');
@@ -273,10 +319,11 @@
     return getComputedStyle(host).display !== 'none' && panel.getBoundingClientRect().height > 0;
   }
 
-  function showState(word, anchor) {
+  function showState(word, anchor, display) {
     lastWord = word;
+    lastRaw = display || word;
     lastAnchor = anchor;
-    wordNode.textContent = word;
+    wordNode.textContent = lastRaw;
     phonetic.textContent = '';
     definition.replaceChildren();
     host.style.setProperty('display', 'block', 'important');
@@ -297,7 +344,8 @@
   function renderResult(result, word, options = {}) {
     const entry = result.entry || {};
     const matched = result.matched && result.matched !== word ? result.matched : '';
-    wordNode.textContent = matched ? `${word} → ${matched}` : word;
+    const shown = options.raw || word;
+    wordNode.textContent = matched ? `${shown} → ${matched}` : shown;
     phonetic.textContent = entry.phonetic ? `/${entry.phonetic}/` : '';
     const parts = [el('div', '', entry.translation || '词典没有提供释义。')];
     if (result.source === 'both' && result.onlineEntry?.translation) {
@@ -314,10 +362,12 @@
     if (result.source === 'online' || result.source === 'both') hints.push('在线条目来自有道词典，可能与该词在此处的用法不完全一致。');
     if (options.count > 1) hints.push(`选中了 ${options.count} 个词，这里显示第一个词。`);
     if (options.origin === 'link') hints.push('这个词是链接文字：单指点词不影响原链接跳转。');
+    if (options.proper && result.source === 'offline') hints.push('这个词首字母大写，可能是人名或专有名词；词典只给词义，不提供人物资料。');
     hints.push('滑动文章、轻点空白或按 Esc 收起');
     notice.textContent = hints.filter(Boolean).join('\n');
     const canOnline = result.mode !== 'offline' && result.source !== 'online' && result.source !== 'both';
     onlineButton.hidden = !canOnline;
+    onlineButton.textContent = '联网补充';
     onlineButton.disabled = false;
     favoriteButton.textContent = favorites[word] ? '已收藏' : '收藏';
     favoriteButton.disabled = false;
@@ -327,7 +377,9 @@
   async function lookup(word, anchor, online = false, options = {}) {
     const request = ++sequence;
     lastLookupAt = Date.now();
-    showState(word, anchor);
+    const display = options.raw || word;
+    const proper = options.proper === true;
+    showState(word, anchor, display);
     if (settings.testCard) {
       renderTestCard(word);
       // Keep the self-test card visible long enough to prove rendering works before
@@ -356,10 +408,17 @@
         lowPriority(pushHistory({ word, translation: (result.entry && result.entry.translation) || '', source: result.source || '', phonetic: (result.entry && result.entry.phonetic) || '' }));
         if (trace) step('L 弹窗已显示', popupVisible(), { source: result.source, ms: Date.now() - started });
       } else {
+        const properMiss = result.status === 'miss' && proper;
         source.textContent = result.status === 'miss' ? '词典未收录' : '暂时没有查到';
-        definition.textContent = result.message || '请稍后再试';
+        definition.textContent = properMiss
+          ? `「${display}」看起来是人名或专有名词，词典不对这类词提供释义，也不会编造人物资料。`
+          : (result.message || '请稍后再试');
+        if (proper && !properMiss) {
+          definition.textContent += `\n「${display}」首字母大写，看起来是人名或专有名词；词典不提供人物资料。`;
+        }
         notice.textContent = '滑动文章或轻点空白处即可收起';
         onlineButton.hidden = result.mode === 'offline';
+        onlineButton.textContent = result.status === 'miss' ? '联网补充' : '重试联网';
         onlineButton.disabled = false;
         favoriteButton.disabled = true;
         if (trace) step('L 弹窗已显示（无词条）', popupVisible(), result.message || result.status);
@@ -367,10 +426,14 @@
       }
     } catch (error) {
       if (request !== sequence) return;
-      source.textContent = '查询失败';
+      source.textContent = error?.background ? '扩展后台不可用' : '查询失败';
       definition.textContent = error?.message || '查词失败，请刷新文章后重试。';
+      if (proper) {
+        definition.textContent += `\n「${display}」首字母大写，看起来是人名或专有名词；词典不提供人物资料，也不会编造。`;
+      }
       notice.textContent = '如果持续失败：在 kiwi://extensions 确认扩展已启用，然后刷新本页。';
       onlineButton.disabled = false;
+      onlineButton.textContent = '重试联网';
       favoriteButton.disabled = true;
       if (trace) step('L 弹窗已显示（错误）', popupVisible(), error?.message);
       log('error', 'lookup failed', { word, message: error?.message });
@@ -420,7 +483,8 @@
       range.setStart(node, match.start);
       range.setEnd(node, match.end);
       const anchor = [...range.getClientRects()].find(rect => y >= rect.top && y <= rect.bottom) || range.getBoundingClientRect();
-      return { word: match.word, anchor: { left: anchor.left, top: anchor.top, right: anchor.right, bottom: anchor.bottom } };
+      return { word: match.word, raw: match.raw || match.word,
+        anchor: { left: anchor.left, top: anchor.top, right: anchor.right, bottom: anchor.bottom } };
     }
     return null;
   }
@@ -448,7 +512,8 @@
           if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) continue;
           const match = Core.wordAt(node.textContent, i);
           if (!match) continue;
-          return { word: match.word, method: 'rect-scan', anchor: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom } };
+          return { word: match.word, raw: match.raw || match.word, method: 'rect-scan',
+            anchor: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom } };
         }
       }
     }
@@ -484,7 +549,7 @@
     if (!anchor) return false;
     log('info', 'word extracted', { word: query.word, from: source, count: query.count });
     if (trace) step('I 取得单词（选区）', true, { word: query.word, count: query.count });
-    lookup(query.word, anchor, false, { count: query.count, origin: source });
+    lookup(query.word, anchor, false, { count: query.count, origin: source, raw: query.raw, proper: Core.isProperNoun(query.raw) });
     return true;
   }
 
@@ -547,7 +612,7 @@
       step('G 坐标识别方法', true, hit.method);
       step('I 取得单词', true, hit.word);
       log('info', 'word extracted', { word: hit.word, method: hit.method });
-      lookup(hit.word, hit.anchor, false, { origin: 'tap' });
+      lookup(hit.word, hit.anchor, false, { origin: 'tap', raw: hit.raw, proper: Core.isProperNoun(hit.raw) });
     } else {
       step('G 坐标识别方法', false, (hit.reasons || []).join(' | '));
       step('H 是否获得文本节点', false, (hit.reasons || []).join(' | '));
@@ -565,7 +630,7 @@
     if (!hit.word) { hide(); return; }
     if (hit.word === lastWord && Date.now() - lastLookupAt < 900) return;
     log('info', 'word extracted', { word: hit.word, from: 'click', method: hit.method });
-    lookup(hit.word, hit.anchor, false, { origin: 'click' });
+    lookup(hit.word, hit.anchor, false, { origin: 'click', raw: hit.raw, proper: Core.isProperNoun(hit.raw) });
   }, { capture: true, passive: true });
 
   // Mouse double click: the browser usually has the word selected already.
@@ -574,7 +639,7 @@
     if (lookupSelection('dblclick')) return;
     if (isBlocked(event)) return;
     const hit = wordFromPoint(event.clientX, event.clientY);
-    if (hit.word) lookup(hit.word, hit.anchor, false, { origin: 'dblclick' });
+    if (hit.word) lookup(hit.word, hit.anchor, false, { origin: 'dblclick', raw: hit.raw, proper: Core.isProperNoun(hit.raw) });
   }, { capture: true, passive: true });
 
   // Mouse drag / keyboard selection: after the selection settles, look up the first word.
@@ -614,7 +679,11 @@
     if (changes.favorites) { favorites = changes.favorites.newValue || favorites; if (lastWord) favoriteButton.textContent = favorites[lastWord] ? '已收藏' : '收藏'; }
   });
   closeButton.addEventListener('click', hide);
-  onlineButton.addEventListener('click', () => { if (lastWord && lastAnchor) lookup(lastWord, lastAnchor, true, { origin: 'online-button' }); });
+  onlineButton.addEventListener('click', () => {
+    if (!lastWord || !lastAnchor) return;
+    onlineButton.textContent = '联网补充';
+    lookup(lastWord, lastAnchor, true, { origin: 'online-button', raw: lastRaw, proper: Core.isProperNoun(lastRaw) });
+  });
   favoriteButton.addEventListener('click', () => {
     if (!state.entry) return;
     favoriteButton.textContent = saveFavorite(state.entry) ? '已收藏' : '收藏';

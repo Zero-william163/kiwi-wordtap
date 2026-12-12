@@ -2,9 +2,9 @@
 
 ## 直接下载
 
-- 主包（Manifest V3）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.2.0.zip>
-- Kiwi 兼容包（Manifest V2）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.2.0-mv2.zip>
-- 自查包（排查“点了没反应”）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.2.0-diag-mv2.zip>
+- 主包（Manifest V3）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.2.1.zip>
+- Kiwi 兼容包（Manifest V2）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.2.1-mv2.zip>
+- 自查包（排查“点了没反应”）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.2.1-diag-mv2.zip>
 
 SHA-256 见 [dist/SHA256SUMS.txt](dist/SHA256SUMS.txt)。
 
@@ -47,7 +47,9 @@ SHA-256 见 [dist/SHA256SUMS.txt](dist/SHA256SUMS.txt)。
 
 - 离线词典：ECDICT 生成，**399,980 条**单词释义，按前两个字母分片，只加载用到的分片（内存最多保留 12 个）。支持词形回退（running→run、went→go、studies→study、people's→people、café→cafe）。
 - 在线词典：**有道词典**的 `dict.youdao.com/jsonapi` 查询（`dict=ec`），返回中文释义和音标，属于词典数据而不是机器翻译。不需要 API Key，只发送当前单词；8 秒超时；成功结果本地缓存 300 词 / 30 天。
-- 该接口没有 CORS 头，所以请求由扩展后台发出：**没有后台时在线词典不可用（离线照常）**。Kiwi 对 MV3 service worker 支持不稳定，需要在线时请装 MV2 兼容包。
+- 该接口没有 CORS 头，所以请求**只能由扩展后台发出**。1.2.1 起彻底删除了“后台失败就改从网页请求”的兜底——那条路必然被跨域拦截，只会给出误导性的 CORS 提示。
+
+**后台是否可用**可以在设置页 → 诊断里直接看到（「扩展后台」一行，含版本、运行时长、耗时）。Kiwi 对 MV3 service worker 支持不稳定：需要在线词典请安装 **MV2 兼容包**；离线词典两个包都完全可用。
 - **本项目不使用 Google/DeepL/OpenAI 等翻译 API**，也没有把在线词典换成整段翻译。
 
 ## 生词本、历史与诊断
@@ -71,6 +73,14 @@ SHA-256 见 [dist/SHA256SUMS.txt](dist/SHA256SUMS.txt)。
 - 本扩展只读指针事件（capture + passive），不 `preventDefault` / `stopPropagation`，不捕获指针、不清除选区、不改写正文，可与 Bypass Paywalls、广告拦截、字幕翻译共存。
 - 唯一会互相干扰的情况：别的扩展在正文上盖了**固定定位且自身含文字**的浮层，点击命中该层。自查包会点名是哪个元素。
 - 不要同时保留两份「点词」，后注入的那份会因为弹窗元素已存在而退出。
+
+## 1.2.1 修了什么
+
+- **删除网页上下文联网兜底**：后台不可用时不再发起必然失败的跨域请求。
+- **后台健康检查**：点词前先 `wordtap:ping`，「后台没启动」「后台被挂起」「请求超时」「对方 HTTP 错误」分开提示，不再统一写成 CORS。
+- **弹窗重试**：在线失败时按钮变为「重试联网」。
+- **专有名词**：保留原始大小写（显示 `Haorong` 而不是 `haorong`），首字母大写且词典无词条时明确提示「可能是人名」，不编造人物资料。
+- 设置页诊断新增「扩展后台」状态，在线测试改为**经后台**执行。
 
 ## 1.2.0 修了什么
 

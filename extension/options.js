@@ -170,20 +170,62 @@
     }
     button.disabled = false;
   }
+  // The dictionary site has no CORS headers: this must run in the extension background,
+  // exactly like the content script does. A page fetch here would only prove CORS fails.
+  function sendToBackground(message, timeout = 9000) {
+    return new Promise((resolve, reject) => {
+      if (!chrome.runtime?.sendMessage) { reject(new Error('扩展后台接口不可用')); return; }
+      let settled = false;
+      const timer = setTimeout(() => { if (!settled) { settled = true; reject(new Error('后台 2 秒无响应')); } }, timeout);
+      const finish = (error, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        error ? reject(error) : resolve(value);
+      };
+      try {
+        chrome.runtime.sendMessage(message, response => {
+          const error = chrome.runtime.lastError;
+          if (error) finish(new Error(error.message));
+          else if (!response) finish(new Error('后台没有返回内容'));
+          else if (response.status === 'error') finish(new Error(response.message || '后台报告失败'));
+          else finish(null, response);
+        });
+      } catch (error) { finish(error); }
+    });
+  }
+  async function probeBackground() {
+    const node = $('diag-background');
+    node.textContent = '检查中…';
+    const started = performance.now();
+    try {
+      const pong = await sendToBackground({ type: 'wordtap:ping' }, 2000);
+      node.textContent = `正常 · v${pong.version} · 已运行 ${Math.round((pong.uptimeMs || 0) / 1000)} 秒 · ${Math.round(performance.now() - started)}ms`;
+      return true;
+    } catch (error) {
+      const text = String(error.message || '');
+      node.textContent = /Receiving end|Could not establish|port closed|Extension context/i.test(text)
+        ? `未启动 · ${text}（Kiwi 未运行 MV3 Service Worker，请用 MV2 兼容包）`
+        : `不可用 · ${text}`;
+      return false;
+    }
+  }
   async function runOnlineTest(word = 'resilience') {
     const node = $('diag-online'), button = $('test-online');
     button.disabled = true;
-    node.textContent = '请求中…';
+    const alive = await probeBackground();
+    if (!alive) {
+      node.textContent = '未测试：扩展后台不可用，在线请求必然失败（离线词典不受影响）。';
+      button.disabled = false;
+      return;
+    }
+    node.textContent = '经后台请求中…';
     const started = performance.now();
     try {
-      const onlineEngine = WordTapEngine.createEngine(deps('online'));
-      const result = await onlineEngine.lookup(word);
-      const ms = Math.round(performance.now() - started);
-      node.textContent = result.status === 'ok' && result.source === 'online'
-        ? `正常 · ${word} → ${result.entry.translation.slice(0, 40)}（${ms}ms）`
-        : `失败 · ${result.message || `回退到${result.source === 'offline' ? '离线' : '未知'}词典`}（${ms}ms）`;
+      const entry = await sendToBackground({ type: 'wordtap:online', word });
+      node.textContent = `正常 · ${word} → ${String(entry.translation || '').slice(0, 40)}（经后台，${Math.round(performance.now() - started)}ms）`;
     } catch (error) {
-      node.textContent = `失败 · ${error.message}`;
+      node.textContent = `失败 · ${error.message}（经后台，${Math.round(performance.now() - started)}ms）`;
     }
     button.disabled = false;
   }
@@ -207,6 +249,7 @@
     renderFavorites(stored.favorites);
     renderHistory(stored.history);
     renderDiagnostics(stored);
+    probeBackground().then(alive => { if (alive) runOnlineTest(); });
     chrome.storage.local.get(['lastInjection'], latest => {
       if (latest.lastInjection) $('diag-injection').textContent =
         `已注入 · ${timeText(latest.lastInjection.at)} · v${latest.lastInjection.version || '?'} · ${String(latest.lastInjection.href || '').slice(0, 60)}`;

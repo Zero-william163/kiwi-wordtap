@@ -32,7 +32,9 @@
   // checks can still count lookups and inject delays or canned answers.
   const createEngine = WordTapEngine.createEngine;
   WordTapEngine.createEngine = deps => {
-    const base = createEngine(Object.assign({}, deps, { fetchOnline }));
+    // Let the caller's online path win: the content script must go through its
+    // background probe, not a page-level fetch that would only fail with CORS.
+    const base = createEngine(Object.assign({ fetchOnline }, deps));
     const wrap = {
       lookup(input, options) {
         const word = String(input).toLowerCase();
@@ -58,6 +60,13 @@
       getURL: path => new URL('../extension/' + path, location.href).href,
       sendMessage(message, callback) {
         state.messages.push({ type: message.type, word: message.word });
+        if (message.type === 'wordtap:ping') {
+          if (backgroundDead) {
+            window.chrome.runtime.lastError = { message: 'Could not establish connection. Receiving end does not exist.' };
+            setTimeout(() => { try { callback && callback(undefined); } finally { window.chrome.runtime.lastError = undefined; } }, 20);
+          } else setTimeout(() => callback({ ok: true, version: 'demo', uptimeMs: 1000 }), 0);
+          return;
+        }
         if (backgroundDead) {
           window.chrome.runtime.lastError = { message: 'Could not establish connection. Receiving end does not exist.' };
           setTimeout(() => {

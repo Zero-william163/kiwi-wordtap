@@ -39,7 +39,8 @@
     while ((match = tokens.exec(text))) {
       if (offset >= match.index && offset < match.index + match[0].length) {
         const word = normalizeWord(match[0]);
-        return word ? { word, start: match.index, end: match.index + match[0].length } : null;
+        // Keep the original spelling: "Haorong" must not be shown as "haorong".
+        return word ? { word, raw: match[0], start: match.index, end: match.index + match[0].length } : null;
       }
     }
     return null;
@@ -55,7 +56,11 @@
     if (!tokens.length) return null;
     const first = normalizeWord(tokens[0]);
     if (!first) return null;
-    return { word: first, count: tokens.length, text: clean };
+    return { word: first, raw: tokens[0], count: tokens.length, text: clean };
+  }
+  // A leading capital letter on the clicked token suggests a name, not a dictionary word.
+  function isProperNoun(raw) {
+    return typeof raw === 'string' && /^[^\W\d_]/u.test(raw) && raw[0] === raw[0].toUpperCase() && raw[0] !== raw[0].toLowerCase();
   }
   function isTap(start, end, limits) {
     if (!start || !end || start.cancelled || start.moved || start.multi) return false;
@@ -92,7 +97,7 @@
     return { left, top, width, maxHeight };
   }
   return Object.freeze({
-    DEFAULT_SETTINGS, normalizeWord, asciiFold, wordAt, selectionQuery, isTap,
+    DEFAULT_SETTINGS, normalizeWord, asciiFold, wordAt, selectionQuery, isProperNoun, isTap,
     cleanSettings, shardKey, placePopup
   });
 });

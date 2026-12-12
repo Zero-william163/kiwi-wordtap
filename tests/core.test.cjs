@@ -13,7 +13,7 @@ test('recognises one English word, normalises smart punctuation, rejects phrases
 
 test('picks just the touched word and does not select nearby whitespace', () => {
   const text = 'Markets show resilience, despite uncertainty.';
-  assert.deepEqual(Core.wordAt(text, 16), { word: 'resilience', start: 13, end: 23 });
+  assert.deepEqual(Core.wordAt(text, 16), { word: 'resilience', raw: 'resilience', start: 13, end: 23 });
   assert.equal(Core.wordAt(text, 12), null);
   assert.equal(Core.wordAt(text, 23), null);
   assert.equal(Core.wordAt('你好 world', 1), null);
@@ -86,4 +86,15 @@ test('touch taps get wider tolerances than mouse clicks', () => {
   assert.equal(Core.isTap(start, end, { maxMs: 650, maxPx: 14 }), true, 'touch limits accept a normal finger tap');
   assert.equal(Core.isTap(start, { ...end, x: 40 }, { maxMs: 650, maxPx: 14 }), false, 'a swipe is still rejected');
   assert.equal(Core.isTap(start, { ...end, time: 900 }, { maxMs: 650, maxPx: 14 }), false, 'a long press is still rejected');
+});
+
+test('keeps the clicked spelling and flags likely proper nouns', () => {
+  const hit = Core.wordAt('Ethony Wu Haorong, whose family', 11);
+  assert.equal(hit.word, 'haorong');
+  assert.equal(hit.raw, 'Haorong');
+  assert.equal(Core.isProperNoun('Haorong'), true);
+  assert.equal(Core.isProperNoun('Miami'), true);
+  assert.equal(Core.isProperNoun('haorong'), false);
+  assert.equal(Core.isProperNoun('beautiful'), false);
+  assert.equal(Core.selectionQuery('Phoebe Zhang').raw, 'Phoebe');
 });

@@ -176,6 +176,8 @@
       assert(result.status === 'ok' || result.status === 'error', `意外状态：${result.status}`);
       if (result.status === 'error') {
         assert(typeof result.message === 'string' && result.message.length > 4, '失败时没有给出可读原因');
+        assert(!/CORS/i.test(result.message), '不能把后台故障写成 CORS');
+        assert(/后台|未启动|重试/.test(result.message), `错误信息没有指向后台：${result.message}`);
       } else {
         assert(result.source === 'online' || result.source === 'both', '在线结果来源不正确');
       }

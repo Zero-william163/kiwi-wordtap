@@ -18,6 +18,7 @@ function background(version) {
     chrome: {
       runtime: { id: 'test-extension', getURL: file => `chrome-extension://test-extension/${file}`,
         onMessage: { addListener: fn => { listener = fn; } },
+        getManifest: () => ({ version: '1.2.1' }),
         openOptionsPage: callback => callback(), lastError: undefined },
       storage: { local: {
         get: (keys, callback) => callback(Object.fromEntries(keys.map(key => [key, store[key]]))),
@@ -86,4 +87,12 @@ test('untrusted sender, invalid word and unknown message cannot trigger a networ
   assert.equal((await message({ type: 'unknown' })).rejected, true);
   assert.equal((await message({ type: 'wordtap:online', word: '../secret' })).status, 'error');
   assert.equal(requests.length, 0);
+});
+
+test('background answers a health ping so the caller can tell "not running" from "request failed"', async () => {
+  const { message } = background(3);
+  const pong = await message({ type: 'wordtap:ping' });
+  assert.equal(pong.ok, true);
+  assert.match(pong.version, /^\d+\.\d+\.\d+$/);
+  assert.equal(typeof pong.uptimeMs, 'number');
 });

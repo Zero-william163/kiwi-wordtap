@@ -37,8 +37,16 @@ const engine = WordTapEngine.createEngine({
   fetchOnline: fetchOnline
 });
 
+const STARTED_AT = Date.now();
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id || !message || typeof message !== 'object') return false;
+  if (message.type === 'wordtap:ping') {
+    // Proves the background really executed, and how long it has been alive.
+    sendResponse({ ok: true, version: chrome.runtime.getManifest?.().version || '',
+      startedAt: STARTED_AT, uptimeMs: Date.now() - STARTED_AT, online: Boolean(globalThis.WordTapOnline) });
+    return false;
+  }
   if (message.type === 'wordtap:lookup') {
     engine.lookup(message.word, { online: message.online === true })
       .then(sendResponse, () => sendResponse({ status: 'error', message: '查词失败，请刷新文章后重试。' }));
