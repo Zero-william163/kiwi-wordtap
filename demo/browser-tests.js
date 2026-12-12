@@ -175,6 +175,30 @@
       assert(result.source === 'online', `来源不是在线：${result.source}`);
       assert(/[\u3400-\u9fff]/.test(result.entry.translation), '在线结果没有中文');
       assert(state.lookups.length === before + 1, '查词次数异常');
+    }],
+    ['指针序列丢失（pointerup 没到达）后仍能点词', async () => {
+      const target = document.getElementById('resilience-word');
+      await prepare(target);
+      await close();
+      // Two pointers that never report pointerup: the classic way a page leaves a
+      // tap detector permanently "busy" and stops reacting to any touch.
+      for (const id of [901, 902]) {
+        document.body.dispatchEvent(new PointerEvent('pointerdown', {
+          bubbles: true, cancelable: true, composed: true, clientX: 4, clientY: 4,
+          pointerId: id, pointerType: 'touch', isPrimary: true, button: 0, buttons: 1
+        }));
+      }
+      const coords = point(target);
+      const before = state.lookups.length;
+      pointerId++;
+      dispatch(target, 'pointerdown', coords);
+      dispatch(target, 'pointerup', coords);
+      // A real browser still fires click after a tap whose pointer sequence was odd.
+      target.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true, clientX: coords.x, clientY: coords.y }));
+      await waitText('恢复');
+      assert(visible(), '指针序列丢失后点词失效');
+      assert(state.lookups.length > before, '没有发起查词');
+      await close();
     }]
   ];
   window.runWordTapBrowserTests = async function () {

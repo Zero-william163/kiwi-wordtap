@@ -58,8 +58,8 @@
 - 399,980 条单词释义、270 个额外别名、702 个 JSON 分片，总分片 42,722,322 字节。保留 ECDICT 原始 MIT 许可。
 - `python3 scripts/package.py` 成功生成两个 ZIP，随后 `python3 scripts/package.py --check` 成功。
 - 每包 717 个文件；ZIP CRC 正常，根层有 manifest.json，无多套目录，无 demo、原始 CSV 或测试文件；与当前 `extension/` 源码逐字节匹配，MV2 仅清单由生成器转换。
-- MV3：10,846,811 字节，SHA-256 `c2c4445bd7340cec8667121e3b5ea8fccd4eb2bafdf57178dfc18f9583d64c92`。
-- MV2：10,846,840 字节，SHA-256 `c8c3ea08f138c5d11a50d2e04f836913ccc8910a52a9563ffec65a75570c09f7`。
+- MV3：10,847,203 字节，SHA-256 `be90821594300e43807874dab7c31e96f21ea63c739f8d60ddc2b0ffcd79ed15`。
+- MV2：10,847,216 字节，SHA-256 `876bfed9680e7cf0207db29676d7b180b96d2f6bcb862ae4c49b651e3d872429`。
 
 ## 1.0.1 修正：查词不再依赖扩展后台
 
@@ -93,6 +93,16 @@
 - 界面：`options.html` 版本号改为从 `chrome.runtime.getManifest()` 读取，避免以后再写死。
 
 这些是本地 WebView 的真实 DOM 与合成指针事件，仍不等于 Kiwi 里的安装和真实手指操作；安装与手指验收仍列在下方「尚未验证」。
+
+## 1.0.2 修正：指针序列丢失会让整页永久失去响应
+
+排查“点了完全没有反应”时发现一个能让扩展**整页彻底哑掉**的缺陷：`content.js` 用 `Set` 记录按下的手指，只有在 `pointerup`/`pointercancel` 到达时才移除。一次丢失的 `pointerup`（页面重渲染、触发元素被移除、其它扩展介入）会让那根手指永久留在集合里，之后每次触摸都被判成“多指”而忽略，刷新页面前再无反应。
+
+- 改为按时间戳记录（`Map`），超过 2.5 秒自动清理；窗口 `blur`、`visibilitychange`、`pagehide` 时整体重置。
+- 增加 `click` 兜底：真实浏览器即使 pointer 序列异常也会补发 `click`，现在从 `click` 取词；滑动不产生 `click`，所以不会滑完又弹窗。已用 `lastLookupAt` + 同词判断去重，避免正常点击被查两次。
+- 真机复现台（保存的南华早报正文 DOM，`?mode=dead` 模拟后台不启动）实测：先注入两个永不 `pointerup` 的指针，再轻点 `chairman`，仍能弹出「n. 主席, 会长」；滑动不触发；点空白收起。
+- 体验页新增第 14 项「指针序列丢失后仍能点词」，`?background=dead` 下 **14/14 通过**；`node --test` 仍 **20/20 通过**；`package.py --check`、`build_dictionary.py --check` 通过。
+- 另新增自查包（`scripts/diag.js` + `scripts/make_diagnostic.py`）：页面上显示内容脚本是否注入、词典能否读取、每次点击命中的元素、是否被固定浮层覆盖、释义框是否显示，用于在 Kiwi 内无开发者工具时取证。
 
 ## 尚未验证
 

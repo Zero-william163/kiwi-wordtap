@@ -7,10 +7,18 @@
   const HOST_ID = 'wordtap-dictionary-popup';
   if (document.getElementById(HOST_ID)) return;
   const blocked = 'a,button,input,textarea,select,option,label,summary,video,audio,iframe,canvas,[contenteditable]:not([contenteditable="false"]),[role="button"],[role="link"],[role="textbox"],[role="menuitem"],[data-wordtap-ignore]';
-  let gesture = null, sequence = 0, lastWord = '', lastAnchor = null, viewportFrame = 0;
+  let gesture = null, sequence = 0, lastWord = '', lastAnchor = null, viewportFrame = 0, lastLookupAt = 0;
   // Remembers when the background proved unreachable, so later lookups skip straight to a direct request.
   let backgroundRetryAt = 0;
-  const activePointers = new Set();
+  // pointerId -> last seen time. A gesture whose pointerup never reaches the document
+  // (element removed mid-touch, cancelled sequence) must not poison later taps.
+  const activePointers = new Map();
+  const STALE_POINTER_MS = 2500;
+  function purgeStalePointers() {
+    const now = Date.now();
+    for (const [id, seen] of activePointers) if (now - seen > STALE_POINTER_MS) activePointers.delete(id);
+  }
+  function resetPointers() { activePointers.clear(); gesture = null; }
   const host = document.createElement('div');
   host.id = HOST_ID;
   host.setAttribute('data-wordtap-ignore', '');
@@ -169,6 +177,7 @@
   }
   async function lookup(word, anchor, online = false) {
     const request = ++sequence;
+    lastLookupAt = Date.now();
     lastWord = word;
     lastAnchor = anchor;
     wordNode.textContent = word;
@@ -242,7 +251,8 @@
     return null;
   }
   document.addEventListener('pointerdown', event => {
-    activePointers.add(event.pointerId);
+    purgeStalePointers();
+    activePointers.set(event.pointerId, Date.now());
     if (inPopup(event)) return;
     if (activePointers.size > 1) { if (gesture) gesture.multi = true; return; }
     if (event.button !== 0 || !event.isPrimary || isBlocked(event) || selectionActive()) { gesture = null; return; }
@@ -250,12 +260,17 @@
       pointerId: event.pointerId, pointerType: event.pointerType, moved: false, multi: false, cancelled: false };
   }, { capture: true, passive: true });
   document.addEventListener('pointermove', event => {
+    if (activePointers.has(event.pointerId)) activePointers.set(event.pointerId, Date.now());
     if (gesture && event.pointerId === gesture.pointerId && Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > 9) gesture.moved = true;
   }, { capture: true, passive: true });
   document.addEventListener('pointercancel', event => {
     activePointers.delete(event.pointerId);
     if (gesture?.pointerId === event.pointerId) gesture = null;
   }, { capture: true, passive: true });
+  // Losing the window mid-touch (app switch, tab change) must not leave stale pointers behind.
+  window.addEventListener('blur', resetPointers, { passive: true });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) resetPointers(); }, { passive: true });
+  window.addEventListener('pagehide', resetPointers, { passive: true });
   document.addEventListener('pointerup', event => {
     activePointers.delete(event.pointerId);
     if (inPopup(event)) return;
@@ -270,8 +285,14 @@
   document.addEventListener('click', event => {
     if (inPopup(event)) return;
     if (isBlocked(event)) { hide(); return; }
-    // The pointerup listener handles real taps. A separate click lookup would reopen after a swipe.
-    if (!selectionActive() && !wordFromPoint(event.clientX, event.clientY)) hide();
+    if (selectionActive()) return;
+    const hit = wordFromPoint(event.clientX, event.clientY);
+    if (!hit) { hide(); return; }
+    // Fallback path: if the pointer sequence was swallowed or cancelled, the click still
+    // tells us the reader tapped a word. A swipe never produces a click, so this cannot
+    // reopen the popup after scrolling.
+    if (hit.word === lastWord && Date.now() - lastLookupAt < 900) return;
+    lookup(hit.word, hit.anchor);
   }, { capture: true, passive: true });
   document.addEventListener('scroll', event => {
     if (event.composedPath().includes(host)) return;

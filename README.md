@@ -2,8 +2,8 @@
 
 ## 直接下载
 
-- 主包（Manifest V3）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.0.1.zip>
-- Kiwi 兼容包（Manifest V2）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.0.1-mv2.zip>
+- 主包（Manifest V3）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.0.2.zip>
+- Kiwi 兼容包（Manifest V2）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.0.2-mv2.zip>
 
 两个包的 SHA-256 见 [dist/SHA256SUMS.txt](dist/SHA256SUMS.txt)。
 
@@ -13,7 +13,7 @@
 
 ## 安装（Android Kiwi）
 
-1. 下载 `dist/kiwi-wordtap-1.0.1.zip`。不要先解压，也不要把整个源码目录再压成 ZIP。
+1. 下载 `dist/kiwi-wordtap-1.0.2.zip`。不要先解压，也不要把整个源码目录再压成 ZIP。
 2. 在 Kiwi 地址栏输入 `kiwi://extensions`，或打开菜单 → 扩展程序。
 3. 打开「开发者模式」。
 4. 点击「+（from .zip/.crx/.user.js）」或当前版本对应的「加载」，从 Android 文件选择器中选中 ZIP。
@@ -22,7 +22,7 @@
 
 ### 旧版兼容包
 
-若主包提示 Manifest V3 / service worker 不支持，可安装 `dist/kiwi-wordtap-1.0.1-mv2.zip`。
+若主包提示 Manifest V3 / service worker 不支持，可安装 `dist/kiwi-wordtap-1.0.2-mv2.zip`。
 
 - 两包功能、代码和词典相同，仅扩展清单及后台启动方式不同。
 - **一次只启用一个包**，不要同时开两个，以免出现双重弹窗。
@@ -50,7 +50,7 @@
 ### 如果点词还是没有反应
 
 1. 打开 `kiwi://extensions`，确认「点词 · 英汉阅读助手」是**开启**状态，且没有「权限不全」提示。
-2. 确认装的是 1.0.1：旧版请先在扩展列表里**移除**，再装 1.0.1（同名扩展不会自动替换）。
+2. 确认装的是 1.0.2：旧版请先在扩展列表里**移除**，再装 1.0.2（同名扩展不会自动替换）。
 3. 装完或更新后**刷新文章页**。扩展不会在已经打开的旧页面里生效。
 4. 在自测页 `http://localhost:8765/demo/?background=dead` 里运行「交互检查」：这一页故意把后台打成「连不上」，用来复现 Kiwi 的情况；12 项应全部通过。
 5. 仍然不行的话，把 `chrome://extensions` 的错误文字或弹窗里显示的那一行发出来，便于判断是安装、权限还是页面结构问题。
@@ -59,13 +59,21 @@ PDF、浏览器内部页、图片里的字、跨域 iframe 和封闭 Shadow DOM 
 
 ### 自查包（点了完全没反应时用）
 
-`dist/kiwi-wordtap-1.0.2-diag-mv2.zip` 是同一份扩展再加一个左上角的自查面板，用来在没有开发者工具的情况下看清发生了什么：
+[`dist/kiwi-wordtap-1.0.2-diag-mv2.zip`](https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.0.2-diag-mv2.zip) 是同一份扩展再加一个左上角的自查面板，用来在没有开发者工具的情况下看清发生了什么：
 
 - 面板出现 = 内容脚本已注入；面板根本不出现 = 扩展没有在这个页面生效（安装/清单问题）。
 - 「词典读取：成功」= 页面能读离线词库。
 - 每次点击会列出：命中的元素、光标处的文字、是否被别的扩展的固定浮层盖住、释义框最后有没有显示。
 
 用法：先移除所有旧的「点词」副本 → 装自查包 → 刷新文章 → 轻点一个词 → 把面板内容截图发我。
+
+## 1.0.2：让“点了没反应”不再永久发生
+
+1.0.1 解决了后台依赖，但还有一种情况会让扩展**整页彻底哑掉**：如果某次触摸的 `pointerup` 没有到达文档（页面中途重渲染、元素被移除、扩展互相干扰都可能造成），旧代码会把那根手指一直记成“按着”，之后每次触摸都被当成双指手势而直接忽略。
+
+- 现在按时间清理超过 2.5 秒的陈旧指针，窗口切换 / 页面隐藏 / 卸载时也会重置。
+- 同时加了兜底：即使 `pointerup` 序列丢了，真实浏览器仍会补一个 `click`，现在会从 `click` 里取词（滑动不会产生 `click`，所以不会滑完又弹窗）。
+- 自查面板与新手势回归测试均为 14/14，Node 测试 20/20。
 
 ## 和别的扩展会不会冲突
 
