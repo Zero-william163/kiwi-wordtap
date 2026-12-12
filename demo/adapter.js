@@ -1,0 +1,106 @@
+/* Local demo only: a browser-API adapter, never shipped inside the installable extension.
+   It mirrors the shipped layout: the page owns the dictionary engine, the
+   background (if any) is only used for settings and the optional online lookup. */
+(function () {
+  'use strict';
+  const savedMode = localStorage.getItem('wordtap-demo-mode');
+  const store = { settings: { mode: savedMode || 'offline' }, onlineCache: {} };
+  const listeners = [];
+  const state = { lookups: [], online: [], messages: [], delays: {}, overrides: {}, shadow: null, results: [], engine: null };
+  window.__wordtapDemo = state;
+  // ?background=dead reproduces a browser that never starts the extension worker (the Kiwi failure).
+  const backgroundDead = new URLSearchParams(location.search).get('background') === 'dead';
+  // Expose the closed popup to this test fixture only; the production extension keeps it closed.
+  const originalAttach = Element.prototype.attachShadow;
+  Element.prototype.attachShadow = function (options) {
+    const shadow = originalAttach.call(this, options);
+    if (this.id === 'wordtap-dictionary-popup') {
+      state.shadow = shadow;
+      Element.prototype.attachShadow = originalAttach;
+    }
+    return shadow;
+  };
+
+  async function fetchOnline(word) {
+    state.online.push(word);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+      const url = new URL('https://api.mymemory.translated.net/get');
+      url.searchParams.set('q', word); url.searchParams.set('langpair', 'en|zh-CN');
+      const response = await fetch(url, { signal: controller.signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
+      if (!response.ok) throw new Error('在线服务暂不可用');
+      return await response.json();
+    } finally { clearTimeout(timeout); }
+  }
+
+  // The content script builds its own engine at load time; wrap the factory so the
+  // checks can still count lookups and inject delays or canned answers.
+  const createEngine = WordTapEngine.createEngine;
+  WordTapEngine.createEngine = deps => {
+    const base = createEngine(Object.assign({}, deps, { fetchOnline }));
+    const wrap = {
+      lookup(input, options) {
+        const word = String(input).toLowerCase();
+        state.lookups.push({ word, online: options?.online === true });
+        const answer = state.overrides[word] || base.lookup(input, options);
+        return Promise.resolve(answer).then(result => new Promise(resolve => setTimeout(() => resolve(result), state.delays[word] || 0)));
+      }
+    };
+    if (!state.engine) state.engine = wrap;
+    return wrap;
+  };
+
+  state.setMode = mode => {
+    const oldValue = store.settings;
+    store.settings = WordTapCore.cleanSettings({ mode });
+    localStorage.setItem('wordtap-demo-mode', store.settings.mode);
+    listeners.forEach(listener => listener({ settings: { oldValue, newValue: store.settings } }, 'local'));
+  };
+
+  window.chrome = {
+    runtime: {
+      lastError: undefined,
+      getURL: path => new URL('../extension/' + path, location.href).href,
+      sendMessage(message, callback) {
+        state.messages.push({ type: message.type, word: message.word });
+        if (backgroundDead) {
+          window.chrome.runtime.lastError = { message: 'Could not establish connection. Receiving end does not exist.' };
+          setTimeout(() => {
+            try { callback && callback(undefined); } finally { window.chrome.runtime.lastError = undefined; }
+          }, 20);
+          return;
+        }
+        if (message.type === 'wordtap:settings') {
+          document.getElementById('demo-mode').scrollIntoView({ block: 'center' });
+          callback({ ok: true }); return;
+        }
+        if (message.type === 'wordtap:online') {
+          fetchOnline(message.word).then(json => callback(json), error => callback({ status: 'error', message: error.message }));
+          return;
+        }
+        // Offline lookups never reach this point in the shipped layout.
+        state.lookups.push({ word: message.word, online: message.online === true });
+        Promise.resolve(state.engine.lookup(message.word, { online: message.online === true })).then(result => callback(result));
+      }
+    },
+    storage: {
+      local: {
+        get(keys, callback) {
+          const list = typeof keys === 'string' ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys || {});
+          const out = {};
+          list.forEach(key => { if (key in store) out[key] = store[key]; });
+          setTimeout(() => callback(out), 0);
+        },
+        set(values, callback) { Object.assign(store, values); setTimeout(() => callback && callback(), 0); }
+      },
+      onChanged: { addListener: listener => listeners.push(listener) }
+    }
+  };
+  const selector = document.getElementById('demo-mode');
+  selector.value = store.settings.mode;
+  selector.addEventListener('change', () => state.setMode(selector.value));
+  document.getElementById('page-button').addEventListener('click', () => {
+    document.getElementById('button-status').textContent = '原网页按钮正常响应';
+  });
+})();

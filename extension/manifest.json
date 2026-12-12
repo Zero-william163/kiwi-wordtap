@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "点词 · 英汉阅读助手",
+  "version": "1.0.1",
+  "description": "轻点英文单词弹出中文释义，滑动阅读不误触。附带离线英汉词典，可免 API Key 联网查词。",
+  "permissions": ["storage"],
+  "host_permissions": ["https://api.mymemory.translated.net/*"],
+  "background": { "service_worker": "background.js" },
+  "action": {
+    "default_title": "点词 · 词典设置",
+    "default_popup": "options.html",
+    "default_icon": { "48": "icons/icon48.png", "128": "icons/icon128.png" }
+  },
+  "icons": { "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "content_scripts": [{
+    "matches": ["http://*/*", "https://*/*"],
+    "js": ["core.js", "engine.js", "content.js"],
+    "run_at": "document_idle",
+    "all_frames": false
+  }],
+  "web_accessible_resources": [{
+    "resources": ["dict/*.json"],
+    "matches": ["http://*/*", "https://*/*"]
+  }],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' https://api.mymemory.translated.net"
+  }
+}

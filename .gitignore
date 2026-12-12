@@ -1,0 +1,15 @@
+# Local test harnesses and saved page fixtures (contain third-party article HTML)
+.debug/
+.harness/
+
+# ECDICT build input (~66 MB). Rebuild instructions live in README; the shipped
+# dictionary shards are already in extension/dict/.
+data-source/
+
+# Superseded builds
+dist/kiwi-wordtap-1.0.0*.zip
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.swp

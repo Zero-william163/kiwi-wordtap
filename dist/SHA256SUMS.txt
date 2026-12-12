@@ -1,0 +1,2 @@
+c2c4445bd7340cec8667121e3b5ea8fccd4eb2bafdf57178dfc18f9583d64c92  kiwi-wordtap-1.0.1.zip
+c8c3ea08f138c5d11a50d2e04f836913ccc8910a52a9563ffec65a75570c09f7  kiwi-wordtap-1.0.1-mv2.zip

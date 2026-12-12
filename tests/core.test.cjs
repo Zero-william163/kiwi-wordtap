@@ -1,0 +1,61 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const Core = require('../extension/core.js');
+
+test('recognises one English word, normalises smart punctuation, rejects phrases and paths', () => {
+  assert.equal(Core.normalizeWord('  Resilience  '), 'resilience');
+  assert.equal(Core.normalizeWord('don’t'), "don't");
+  assert.equal(Core.normalizeWord('well‑known'), 'well-known');
+  for (const input of ['two words', '../secret', '经济', '<script>', 'a'.repeat(65), null]) {
+    assert.equal(Core.normalizeWord(input), '');
+  }
+});
+
+test('picks just the touched word and does not select nearby whitespace', () => {
+  const text = 'Markets show resilience, despite uncertainty.';
+  assert.deepEqual(Core.wordAt(text, 16), { word: 'resilience', start: 13, end: 23 });
+  assert.equal(Core.wordAt(text, 12), null);
+  assert.equal(Core.wordAt(text, 23), null);
+  assert.equal(Core.wordAt('你好 world', 1), null);
+  assert.equal(Core.wordAt("It's well-known.", 11).word, 'well-known');
+});
+
+test('a stationary short tap looks up; swipe, long press, cancel and pinch do not', () => {
+  const start = { x: 10, y: 20, time: 100, scrollX: 0, scrollY: 100, pointerId: 1, pointerType: 'touch' };
+  const end = { x: 12, y: 22, time: 250, scrollX: 0, scrollY: 100, pointerId: 1 };
+  assert.equal(Core.isTap(start, end), true);
+  assert.equal(Core.isTap(start, { ...end, y: 100 }), false);
+  assert.equal(Core.isTap(start, { ...end, time: 700 }), false);
+  assert.equal(Core.isTap({ ...start, moved: true }, end), false);
+  assert.equal(Core.isTap({ ...start, cancelled: true }, end), false);
+  assert.equal(Core.isTap({ ...start, multi: true }, end), false);
+  assert.equal(Core.isTap(start, { ...end, scrollY: 110 }), false);
+  assert.equal(Core.isTap(start, { ...end, pointerId: 2 }), false);
+});
+
+test('settings only choose dictionary strategy; there is no extra enable switch', () => {
+  assert.deepEqual(Core.cleanSettings({ mode: 'invalid', enabled: false }), { mode: 'auto' });
+  assert.deepEqual(Core.cleanSettings({ mode: 'offline' }), { mode: 'offline' });
+  assert.deepEqual(Core.cleanSettings({ mode: 'online' }), { mode: 'online' });
+});
+
+test('positions the compact popup inside a small phone viewport', () => {
+  const rect = { left: 290, top: 200, right: 350, bottom: 222 };
+  const position = Core.placePopup(rect, { width: 320, height: 560, left: 0, top: 0 }, { width: 360, height: 250 });
+  assert.ok(position.left >= 8);
+  assert.ok(position.left + position.width <= 312);
+  assert.ok(position.top >= 8);
+  assert.ok(position.top + position.maxHeight <= 552);
+  const zoomed = Core.placePopup(rect, { width: 180, height: 250, left: 120, top: 120 }, { width: 340, height: 280 });
+  assert.ok(zoomed.left >= 128);
+  assert.ok(zoomed.left + zoomed.width <= 292);
+});
+
+test('online translations decode entities as text and report upstream limits/errors', () => {
+  const parsed = Core.parseOnline({ responseStatus: 200, responseData: { translatedText: '&#x97E7;&#24615; &amp; &lt;script&gt;' } });
+  assert.equal(parsed.translation, '韧性 & <script>');
+  assert.throws(() => Core.parseOnline({ responseStatus: 429, responseData: { translatedText: 'quota' } }), /额度/);
+  assert.throws(() => Core.parseOnline({ responseStatus: 200, quotaFinished: true, responseData: { translatedText: 'limit' } }), /额度/);
+  assert.throws(() => Core.parseOnline({ responseStatus: 200, responseData: { translatedText: '' } }), /释义/);
+  assert.throws(() => Core.parseOnline({ responseStatus: 500 }), /在线/);
+});
