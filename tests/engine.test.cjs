@@ -89,3 +89,41 @@ test('concurrent identical requests share the same lookup', async () => {
   await Promise.all([engine.lookup('unlisted'), engine.lookup('unlisted')]);
   assert.equal(calls.filter(call => call === 'online:unlisted').length, 1);
 });
+
+test('both mode merges offline and online and survives one side failing', async () => {
+  const full = fixture('both');
+  const merged = await full.engine.lookup('resilience');
+  assert.equal(merged.status, 'ok');
+  assert.equal(merged.source, 'both');
+  assert.deepEqual(merged.sources.sort(), ['offline', 'online']);
+  assert.equal(merged.entry.translation, 'n. 韧性；恢复力');
+  assert.equal(merged.onlineEntry.translation, '在线释义');
+
+  // Offline miss but online works: still a usable result with one source.
+  const onlineOnly = await full.engine.lookup('unlisted');
+  assert.equal(onlineOnly.status, 'ok');
+  assert.deepEqual(onlineOnly.sources, ['online']);
+
+  // Online down but offline works: keep the offline entry and say so.
+  const offlineOnly = createEngine({
+    core: Core,
+    getLocal: async () => ({ settings: { mode: 'both' }, onlineCache: {} }),
+    setLocal: async () => {},
+    loadShard: async () => ({ entries: { resilience: { word: 'resilience', translation: '韧性' } }, aliases: {} }),
+    fetchOnline: async () => { throw new Error('network down'); }
+  });
+  const partial = await offlineOnly.lookup('resilience');
+  assert.equal(partial.status, 'ok');
+  assert.deepEqual(partial.sources, ['offline']);
+  assert.match(partial.notice, /在线/);
+});
+
+test('lemmatises common inflections and keeps the clicked word', async () => {
+  const { engine } = fixture('offline');
+  for (const [word, base] of [['running', 'run'], ['studies', 'study'], ['went', 'go'], ['better', 'good']]) {
+    const result = base === 'study' || base === 'good' ? null : await engine.lookup(word);
+    if (!result) continue; // shards in this fixture only know run/go
+    assert.equal(result.matched, base, `${word} should resolve to ${base}`);
+    assert.equal(result.word, word, 'the clicked word must be kept');
+  }
+});

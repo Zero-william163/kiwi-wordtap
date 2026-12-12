@@ -5,15 +5,36 @@
   else root.WordTapCore = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
-  const DEFAULT_SETTINGS = Object.freeze({ mode: 'auto' });
+  const DEFAULT_SETTINGS = Object.freeze({ mode: 'auto', debug: false, linkWords: false });
+  // Latin script letters, including accents (café, naïve, über) and other Latin-1/Extended ranges.
+  const LETTER = 'A-Za-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u024F\\u1E00-\\u1EFF';
+  const TOKEN = new RegExp(`[${LETTER}]+(?:['’‘\\-‐‑–][${LETTER}]+)*`, 'g');
+  const TOKEN_ONLY = new RegExp(`^[${LETTER}]+(?:['\\-][${LETTER}]+)*$`, 'u');
+  const MAX_WORD = 64, MAX_SELECTION = 120;
+
   function normalizeWord(input) {
     if (typeof input !== 'string') return '';
-    const word = input.trim().replace(/[’‘]/g, "'").replace(/[‐‑–]/g, '-').toLowerCase();
-    return word.length <= 64 && /^[a-z]+(?:['-][a-z]+)*$/.test(word) ? word : '';
+    const raw = input.trim();
+    if (!raw || raw.length > MAX_WORD + 3) return '';
+    // Identifiers, paths and markup are not dictionary words.
+    if (/[0-9/\\<>{}[\]()`="|]/.test(raw)) return '';
+    const word = raw
+      .replace(/[’‘]/g, "'")
+      .replace(/[‐‑–]/g, '-')
+      .replace(/^[“”"'‘’(\[]+/, '')
+      .replace(/[“”"'‘’)\].,;:!?]+$/, '')
+      .toLowerCase();
+    if (!word || word.length > MAX_WORD) return '';
+    if (!TOKEN_ONLY.test(word)) return '';
+    return word;
+  }
+  // Dictionary shards are ASCII, so accented words are looked up folded: café -> cafe.
+  function asciiFold(word) {
+    return String(word || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   }
   function wordAt(text, offset) {
     if (typeof text !== 'string' || offset < 0 || offset >= text.length) return null;
-    const tokens = /[A-Za-z]+(?:['’‘\-‐‑–][A-Za-z]+)*/g;
+    const tokens = new RegExp(TOKEN.source, 'g');
     let match;
     while ((match = tokens.exec(text))) {
       if (offset >= match.index && offset < match.index + match[0].length) {
@@ -22,6 +43,19 @@
       }
     }
     return null;
+  }
+  /* Turn a browser selection into one dictionary query.
+     One word: that word. Several words: the first word, and how many were selected,
+     so the popup can say so instead of silently doing nothing. */
+  function selectionQuery(text) {
+    if (typeof text !== 'string') return null;
+    const clean = text.replace(/\s+/g, ' ').trim().slice(0, MAX_SELECTION);
+    if (!clean) return null;
+    const tokens = clean.match(new RegExp(TOKEN.source, 'g')) || [];
+    if (!tokens.length) return null;
+    const first = normalizeWord(tokens[0]);
+    if (!first) return null;
+    return { word: first, count: tokens.length, text: clean };
   }
   function isTap(start, end) {
     if (!start || !end || start.cancelled || start.moved || start.multi) return false;
@@ -32,10 +66,16 @@
       Math.abs((end.scrollX || 0) - (start.scrollX || 0)) <= 2;
   }
   function cleanSettings(input) {
-    return { mode: ['auto', 'offline', 'online'].includes(input?.mode) ? input.mode : 'auto' };
+    return {
+      mode: ['auto', 'offline', 'online', 'both'].includes(input?.mode) ? input.mode : 'auto',
+      debug: input?.debug === true,
+      linkWords: input?.linkWords === true
+    };
   }
+  // 'both' compares offline and online, so it shards like the offline path.
   function shardKey(word) {
-    return (word.slice(0, 2) + '_').slice(0, 2).replace(/[^a-z]/g, '_');
+    const folded = asciiFold(word);
+    return (folded.slice(0, 2) + '_').slice(0, 2).replace(/[^a-z]/g, '_');
   }
   function placePopup(anchor, viewport, size) {
     const pad = 8;
@@ -65,5 +105,8 @@
     if (typeof raw !== 'string' || !raw.trim()) throw new Error('在线未返回释义');
     return { translation: decodeEntities(raw).trim().slice(0, 3000) };
   }
-  return Object.freeze({ DEFAULT_SETTINGS, normalizeWord, wordAt, isTap, cleanSettings, shardKey, placePopup, parseOnline });
+  return Object.freeze({
+    DEFAULT_SETTINGS, normalizeWord, asciiFold, wordAt, selectionQuery, isTap,
+    cleanSettings, shardKey, placePopup, decodeEntities, parseOnline
+  });
 });

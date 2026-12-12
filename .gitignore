@@ -13,3 +13,4 @@ dist/kiwi-wordtap-1.0.0*.zip
 .DS_Store
 Thumbs.db
 *.swp
+dist/kiwi-wordtap-1.0.*.zip

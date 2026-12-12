@@ -1,12 +1,41 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>点词 · 词典设置</title><link rel="stylesheet" href="options.css"><script defer src="core.js"></script><script defer src="options.js"></script></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>点词 · 词典设置</title><link rel="stylesheet" href="options.css"><script defer src="core.js"></script><script defer src="engine.js"></script><script defer src="options.js"></script></head>
 <body><main><header><img src="icons/icon48.png" width="40" height="40" alt=""><div><h1>点词</h1><p>轻点一个词，继续读下去。</p></div></header>
+
 <section><h2>查词方式</h2><p class="hint">立即保存，不需要账号或 API Key。</p>
 <label class="mode"><input type="radio" name="mode" value="auto"><span><strong>离线优先</strong><small>先查内置词典，未收录时才联网。推荐。</small></span></label>
 <label class="mode"><input type="radio" name="mode" value="offline"><span><strong>纯离线</strong><small>不向在线服务发送任何单词。</small></span></label>
 <label class="mode"><input type="radio" name="mode" value="online"><span><strong>在线优先</strong><small>先问 MyMemory，联网失败再回退离线。</small></span></label>
+<label class="mode"><input type="radio" name="mode" value="both"><span><strong>双词典</strong><small>同时查离线与在线，在一个窗口里显示两份结果。</small></span></label>
 <p id="save-status" role="status" aria-live="polite">正在读取设置…</p></section>
-<section><h2>点词，不打断阅读</h2><p>轻点英文正文 → 显示中文释义。直接滑动 → 继续阅读并收起弹窗。轻点空白处或 × 也可关闭。</p><p class="hint">不拦截长按选字、链接、按钮或输入框；不修改正文，不自动翻译整页。</p><p class="hint">开启与关闭只使用 Kiwi 扩展管理页的开关。安装、更新或关闭扩展后，请刷新已打开的文章。</p></section>
+
+<section><h2>交互</h2>
+<label class="toggle"><input type="checkbox" id="opt-linkwords"><span><strong>允许查询链接里的文字</strong><small>默认关闭：单词本身是链接时优先保留跳转。打开后链接中的词也可以点。</small></span></label>
+<label class="toggle"><input type="checkbox" id="opt-debug"><span><strong>调试日志</strong><small>在控制台输出 [Translator] 日志，并记录到本页「诊断」。排查点词无反应时打开。</small></span></label>
+<p class="hint">单击、双击、鼠标拖选、键盘选词、手指轻点都会进入同一个查询入口；长按仍保留浏览器原生选字菜单。</p></section>
+
+<section><h2>生词本 <span id="fav-count" class="badge"></span></h2>
+<ul id="favorites" class="list"><li class="empty">还没有收藏。在释义窗口点「收藏」即可加入。</li></ul>
+<button id="clear-favorites" type="button">清空生词本</button></section>
+
+<section><h2>查询历史 <span id="history-count" class="badge"></span></h2>
+<ul id="history" class="list"><li class="empty">还没有查询记录。</li></ul>
+<button id="clear-history" type="button">清空历史</button></section>
+
+<section><h2>诊断</h2>
+<p class="hint">排查「点了没反应」时先看这里：它显示内容脚本有没有真的注入、离线词典能否读取、最近一次查询和错误。</p>
+<dl class="diag">
+  <dt>内容脚本</dt><dd id="diag-injection">检查中…</dd>
+  <dt>离线词典</dt><dd id="diag-offline">检查中…</dd>
+  <dt>在线词典</dt><dd id="diag-online">未测试</dd>
+  <dt>最近查询</dt><dd id="diag-last">暂无</dd>
+  <dt>最近错误</dt><dd id="diag-errors">暂无</dd>
+</dl>
+<div class="row"><button id="test-offline" type="button">测试离线词典</button><button id="test-online" type="button">测试在线词典</button></div>
+<button id="clear-debug" type="button">清除诊断记录</button></section>
+
 <section><h2>离线与在线</h2><p id="dictionary-count" class="hint">离线词典随安装包附带，无需另行下载。</p><p class="hint">在线使用 MyMemory 的免费公开接口。免密钥并非没有接口，也不是无限额度：官方匿名限额为每天 5,000 字符，具体限制以服务商为准。</p><p class="hint">只发送当前查询单词，不发送文章、网址或阅读历史；服务商仍会收到你的网络 IP。在线结果是参考翻译，可能不适合新闻上下文。</p><button id="clear-cache" type="button">清除联网查词缓存</button><p id="cache-status" role="status" class="hint" aria-live="polite"></p></section>
-<details><summary>数据来源、隐私与使用限制</summary><div class="details"><p>离线：<a href="https://github.com/skywind3000/ECDICT" target="_blank" rel="noreferrer">ECDICT</a>（MIT），保留原始许可；只收录可逐词查询的单词，原词库中的多词短语不计入本包。</p><p><a href="dict/ECDICT-LICENSE.txt" target="_blank" rel="noreferrer">ECDICT 许可</a> · <a href="PRIVACY.md" target="_blank" rel="noreferrer">隐私说明</a> · <a href="https://mymemory.translated.net/doc/usagelimits.php" target="_blank" rel="noreferrer">在线限额</a></p><p>联网释义最多缓存 300 个词，有效期 30 天，仅保存在本机。无统计、广告或第三方脚本。</p><p>扩展在普通 HTTP/HTTPS 页面的英文文本上工作，包括南华早报可正常访问的正文；不绕过登录或付费墙。浏览器内置页、PDF、图片文字和跨域 iframe 不支持。跨多个 DOM 元素拆开的单词可能无法完整识别。</p><p>Kiwi 已于 2025 年 1 月停止维护，请注意旧版浏览器的安全风险。</p></div></details>
-<footer>WordTap <span id="version">1.0.1</span> · 不额外提供启停开关</footer></main></body></html>
+
+<details><summary>数据来源、隐私与使用限制</summary><div class="details"><p>离线：<a href="https://github.com/skywind3000/ECDICT" target="_blank" rel="noreferrer">ECDICT</a>（MIT），保留原始许可；只收录可逐词查询的单词，原词库中的多词短语不计入本包。</p><p><a href="dict/ECDICT-LICENSE.txt" target="_blank" rel="noreferrer">ECDICT 许可</a> · <a href="PRIVACY.md" target="_blank" rel="noreferrer">隐私说明</a> · <a href="https://mymemory.translated.net/doc/usagelimits.php" target="_blank" rel="noreferrer">在线限额</a></p><p>联网释义最多缓存 300 个词，有效期 30 天；生词本与历史只保存在本机。无统计、广告或第三方脚本。</p><p>扩展在普通 HTTP/HTTPS 页面的英文文本上工作，包括南华早报可正常访问的正文；不绕过登录或付费墙。浏览器内置页、PDF、图片文字和跨域 iframe 不支持。跨多个 DOM 元素拆开的单词可能无法完整识别。</p><p>Kiwi 已于 2025 年 1 月停止维护，请注意旧版浏览器的安全风险。</p></div></details>
+
+<footer>WordTap <span id="version">1.1.0</span> · 不额外提供启停开关</footer></main></body></html>

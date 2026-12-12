@@ -11,7 +11,7 @@ from pathlib import Path
 from package import DIST, EXTENSION, ROOT, manifest2
 
 PROBE = (ROOT / 'scripts' / 'diag.js').read_bytes()
-VERSION = '1.0.2'
+VERSION = json.loads((EXTENSION / 'manifest.json').read_text(encoding='utf-8'))['version']
 
 
 def build(compat: bool) -> Path:

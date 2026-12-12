@@ -58,8 +58,8 @@
 - 399,980 条单词释义、270 个额外别名、702 个 JSON 分片，总分片 42,722,322 字节。保留 ECDICT 原始 MIT 许可。
 - `python3 scripts/package.py` 成功生成两个 ZIP，随后 `python3 scripts/package.py --check` 成功。
 - 每包 717 个文件；ZIP CRC 正常，根层有 manifest.json，无多套目录，无 demo、原始 CSV 或测试文件；与当前 `extension/` 源码逐字节匹配，MV2 仅清单由生成器转换。
-- MV3：10,847,203 字节，SHA-256 `be90821594300e43807874dab7c31e96f21ea63c739f8d60ddc2b0ffcd79ed15`。
-- MV2：10,847,216 字节，SHA-256 `876bfed9680e7cf0207db29676d7b180b96d2f6bcb862ae4c49b651e3d872429`。
+- MV3：10,855,078 字节，SHA-256 `51f5c1eb81a6a5e3124fd199623d0728cdd957fb135228346130895efb5e62f2`。
+- MV2：10,855,091 字节，SHA-256 `b918267fab88eb046f36733fc2fed16673bd4cd105eb3f2ccd669af16725cd8d`。
 
 ## 1.0.1 修正：查词不再依赖扩展后台
 
@@ -103,6 +103,48 @@
 - 真机复现台（保存的南华早报正文 DOM，`?mode=dead` 模拟后台不启动）实测：先注入两个永不 `pointerup` 的指针，再轻点 `chairman`，仍能弹出「n. 主席, 会长」；滑动不触发；点空白收起。
 - 体验页新增第 14 项「指针序列丢失后仍能点词」，`?background=dead` 下 **14/14 通过**；`node --test` 仍 **20/20 通过**；`package.py --check`、`build_dictionary.py --check` 通过。
 - 另新增自查包（`scripts/diag.js` + `scripts/make_diagnostic.py`）：页面上显示内容脚本是否注入、词典能否读取、每次点击命中的元素、是否被固定浮层覆盖、释义框是否显示，用于在 Kiwi 内无开发者工具时取证。
+
+## 1.1.0：点击识别、统一词典、弹窗与调试
+
+### 修掉的点击缺陷（有代码证据）
+
+1. **指针序列泄漏（1.0.2 已修，1.1.0 保留回归测试）**：旧代码用 `Set` 记录手指，`pointerup` 一旦没到达文档就永久停留，之后每次触摸都被判为多指而忽略。现改为带时间戳的 `Map`（2.5s 清理 + blur/visibility/pagehide 重置）。
+2. **选区即隐藏（1.1.0 修）**：旧版 `selectionchange` 一有选区就隐藏弹窗，导致新增的双击/拖选查词刚触发就被自己关掉。已移除该监听，并在双击 + mouseup 之间用 `lastLookupAt` 去重（实测一次双击只产生 1 次查询）。
+
+### 实测矩阵（A–E）
+
+| 项目 | 结果 | 证据 |
+| --- | --- | --- |
+| A1 单击普通词 | 通过 | 体验页 14/14；真实 SCMP 正文 DOM 点 `sector` 出释义 |
+| A2 双击单词 | 通过 | 合成 dblclick：弹窗显示，lookups 增加 1 |
+| A3 鼠标拖选 | 通过 | 合成 mousedown/mouseup + 真实选区：显示 `resilience` |
+| A4 键盘选词 | 未实测 | 代码路径仅在 `shift+方向键`/`Ctrl+A` 后 380ms 触发，无自动化用例 |
+| A5 标点/缩写/连字符/所有格 | 通过 | `tests/core.test.cjs` 新增 Unicode 用例 |
+| A6 重音字母（café/naïve） | 通过（逻辑） | Node 用例；页面内未造重音文本 |
+| B1 离线常见词 | 通过 | 体验页与 SCMP 页面均命中 ECDICT |
+| B2 离线生僻词/不存在词 | 通过 | 返回 `miss` 并显示“离线词典未收录” |
+| B3 大小写 | 通过 | `Resilience` → 小写查询命中 |
+| B4 离线词典不可用 | 未实测 | 只有代码路径（显示“离线词典读取失败”） |
+| C1 在线正常 | 通过 | 设置页“测试在线词典”：`resilience → 复原力`（真实请求） |
+| C2 断网/超时/HTTP 错误/解析失败 | 仅模拟 | Node 用例覆盖 429/403/非 200/空返回 |
+| D1 双词典同时命中 | 通过 | 弹窗显示“离线词典 + 在线词典”与“在线参考：复原力。” |
+| D2 一边失败另一边成功 | 通过 | Node：both 模式 online 抛错仍返回离线来源 |
+| E1 普通/长篇文章 | 通过 | 355KB 的 SCMP 文章 DOM；14 项交互检查 |
+| E2 动态加载文章 / iframe / 平板真机 / 极深色网页 | 未实测 | `all_frames:false`，iframe 明确不支持 |
+
+### 本轮自动化
+
+- `node --test --test-isolation=none tests/*.test.cjs`：**24 项通过**（core 8 / engine 9 / background 5 / package 2）。
+- 体验页 `demo/?background=dead`：**14/14 通过**（后台不可用 + 常规交互 + 指针丢失回归）。
+- 设置页在存储替身下实测：生词本、历史、诊断（注入时间、离线实测 77ms、最近查询、最近错误）均正常渲染；在线实测 81ms（缓存）。
+- 真实页面复现台 `.debug/harness-scmp.html`（保存的南华早报正文 DOM）在 `?mode=dead` 下点词正常。
+- `scripts/package.py --check`、`scripts/build_dictionary.py --check` 通过。
+
+### 仍然没有验证的
+
+- 在用户实际 Kiwi 版本上安装、真实手指单击/双击/长按/拖选。
+- 断网、超时、限额耗尽在真机上的表现。
+- 动态加载页面、iframe、平板尺寸、极深色主题的实际视觉效果。
 
 ## 尚未验证
 

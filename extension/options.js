@@ -1,44 +1,239 @@
 (function () {
   'use strict';
-  const status = document.getElementById('save-status');
-  const radios = [...document.querySelectorAll('input[name="mode"]')];
-  const cacheButton = document.getElementById('clear-cache');
-  if (globalThis.chrome?.runtime?.getManifest) {
-    document.getElementById('version').textContent = chrome.runtime.getManifest().version;
-  }
+  const $ = id => document.getElementById(id);
+  const status = $('save-status');
   if (!globalThis.chrome?.storage?.local) {
     status.textContent = '这是扩展设置页，请在 Kiwi 安装扩展后打开；本地体验请使用阅读体验页。';
-    radios.forEach(radio => { radio.disabled = true; });
-    cacheButton.disabled = true;
+    document.querySelectorAll('input,button').forEach(node => { node.disabled = true; });
     return;
   }
-  function display(settings) {
-    const mode = WordTapCore.cleanSettings(settings).mode;
-    radios.forEach(radio => { radio.checked = radio.value === mode; });
-  }
-  chrome.storage.local.get(['settings'], result => {
-    if (chrome.runtime.lastError) { status.textContent = '读取失败，请重新加载扩展。'; return; }
-    display(result.settings);
+  if (chrome.runtime?.getManifest) $('version').textContent = chrome.runtime.getManifest().version;
+  let settings = WordTapCore.cleanSettings({});
+  const radios = [...document.querySelectorAll('input[name="mode"]')];
+  const linkWords = $('opt-linkwords'), debug = $('opt-debug');
+
+  const timeText = ms => {
+    if (!ms) return '暂无';
+    const diff = Date.now() - ms;
+    if (diff < 60000) return '刚刚';
+    if (diff < 3600000) return `${Math.round(diff / 60000)} 分钟前`;
+    if (diff < 86400000) return `${Math.round(diff / 3600000)} 小时前`;
+    return new Date(ms).toLocaleString('zh-CN');
+  };
+  const wordOf = value => String(value || '').slice(0, 60);
+
+  function display(next) {
+    settings = WordTapCore.cleanSettings(next);
+    radios.forEach(radio => { radio.checked = radio.value === settings.mode; });
+    linkWords.checked = settings.linkWords;
+    debug.checked = settings.debug;
     status.textContent = '设置已就绪';
-  });
-  radios.forEach(radio => radio.addEventListener('change', () => {
-    if (!radio.checked) return;
-    const settings = WordTapCore.cleanSettings({ mode: radio.value });
-    chrome.storage.local.set({ settings }, () => {
+  }
+  function save(patch) {
+    const next = WordTapCore.cleanSettings(Object.assign({}, settings, patch));
+    chrome.storage.local.set({ settings: next }, () => {
       status.textContent = chrome.runtime.lastError ? '保存失败，请重试。' : '已保存，下一次点词立即生效';
+      display(next);
     });
-  }));
+  }
+
+  /* ---------- lists ---------- */
+  function renderFavorites(favorites) {
+    const list = $('favorites'), items = Object.values(favorites || {}).filter(item => item && item.word)
+      .sort((a, b) => (b.time || 0) - (a.time || 0));
+    $('fav-count').textContent = items.length ? `${items.length} 个` : '';
+    if (!items.length) {
+      list.replaceChildren(Object.assign(document.createElement('li'), { className: 'empty', textContent: '还没有收藏。在释义窗口点「收藏」即可加入。' }));
+      return;
+    }
+    list.replaceChildren(...items.map(item => {
+      const li = document.createElement('li');
+      const head = document.createElement('div');
+      head.className = 'item-word';
+      head.textContent = item.matched && item.matched !== item.word ? `${item.word} → ${item.matched}` : item.word;
+      const body = document.createElement('div');
+      body.className = 'item-body';
+      body.textContent = [item.phonetic ? `/${item.phonetic}/` : '', item.translation || '（无释义）'].filter(Boolean).join(' · ');
+      const meta = document.createElement('div');
+      meta.className = 'item-meta';
+      meta.textContent = `${item.source === 'online' ? '在线' : item.source === 'both' ? '离线+在线' : '离线'} · ${timeText(item.time)}`;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = '移除';
+      remove.addEventListener('click', () => {
+        chrome.storage.local.get(['favorites'], stored => {
+          const next = Object.assign({}, stored.favorites || {});
+          delete next[item.word];
+          chrome.storage.local.set({ favorites: next });
+        });
+      });
+      li.append(head, body, meta, remove);
+      return li;
+    }));
+  }
+  function renderHistory(history) {
+    const list = $('history'), items = (history || []).slice(0, 25);
+    $('history-count').textContent = items.length ? `${items.length} 条` : '';
+    if (!items.length) {
+      list.replaceChildren(Object.assign(document.createElement('li'), { className: 'empty', textContent: '还没有查询记录。' }));
+      return;
+    }
+    list.replaceChildren(...items.map(item => {
+      const li = document.createElement('li');
+      const head = document.createElement('div');
+      head.className = 'item-word';
+      head.textContent = wordOf(item.word);
+      const body = document.createElement('div');
+      body.className = 'item-body';
+      body.textContent = item.translation || '（无释义）';
+      const meta = document.createElement('div');
+      meta.className = 'item-meta';
+      meta.textContent = `${item.source === 'online' ? '在线' : item.source === 'both' ? '离线+在线' : '离线'} · ${timeText(item.time)}`;
+      const again = document.createElement('button');
+      again.type = 'button';
+      again.textContent = '再次查询';
+      again.addEventListener('click', async () => {
+        again.disabled = true;
+        again.textContent = '查询中…';
+        const result = await testEngine.lookup(item.word);
+        again.disabled = false;
+        again.textContent = '再次查询';
+        body.textContent = result.status === 'ok' ? result.entry.translation : (result.message || '没有查到');
+        meta.textContent = `${timeText(Date.now())} · ${result.status === 'ok' ? (result.source === 'online' ? '在线' : '离线') : '失败'}`;
+      });
+      const favButton = document.createElement('button');
+      favButton.type = 'button';
+      favButton.textContent = '收藏';
+      favButton.addEventListener('click', () => {
+        chrome.storage.local.get(['favorites'], stored => {
+          const next = Object.assign({}, stored.favorites || {});
+          next[item.word] = { word: item.word, phonetic: item.phonetic || '', translation: item.translation || '', source: item.source || 'offline', time: Date.now() };
+          chrome.storage.local.set({ favorites: next });
+          favButton.textContent = '已收藏';
+        });
+      });
+      li.append(head, body, meta, again, favButton);
+      return li;
+    }));
+  }
+  function renderErrors(debugLog) {
+    const node = $('diag-errors');
+    const errors = (debugLog || []).filter(item => item.level === 'error').slice(-3);
+    node.textContent = errors.length
+      ? errors.map(item => `${timeText(item.time)} ${item.message}${item.detail ? ' — ' + item.detail : ''}`).join('\n')
+      : '暂无';
+  }
+
+  /* ---------- engine for diagnostics ---------- */
+  const deps = mode => ({
+    core: WordTapCore,
+    getLocal: keys => new Promise(resolve => chrome.storage.local.get(keys, values => resolve(
+      mode ? Object.assign({}, values, { settings: { mode } }) : values))),
+    setLocal: values => new Promise(resolve => chrome.storage.local.set(values, () => resolve())),
+    loadShard: async prefix => {
+      const response = await fetch(chrome.runtime.getURL(`dict/${prefix}.json`));
+      if (!response.ok) throw new Error('词典分片读取失败');
+      return response.json();
+    },
+    fetchOnline: async word => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        const url = new URL('https://api.mymemory.translated.net/get');
+        url.searchParams.set('q', word);
+        url.searchParams.set('langpair', 'en|zh-CN');
+        const response = await fetch(url.href, { signal: controller.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
+        if (!response.ok) throw new Error(response.status === 429 ? '在线额度已用完' : `在线服务 HTTP ${response.status}`);
+        return await response.json();
+      } finally { clearTimeout(timer); }
+    }
+  });
+  const testEngine = WordTapEngine.createEngine(deps());
+
+  async function runOfflineTest(word = 'resilience') {
+    const node = $('diag-offline'), button = $('test-offline');
+    button.disabled = true;
+    node.textContent = '查询中…';
+    const started = performance.now();
+    try {
+      const offlineEngine = WordTapEngine.createEngine(deps('offline'));
+      const result = await offlineEngine.lookup(word);
+      const ms = Math.round(performance.now() - started);
+      node.textContent = result.status === 'ok'
+        ? `正常 · ${word} → ${result.entry.translation.slice(0, 40)}（${ms}ms）`
+        : `不可用 · ${result.message || result.status}（${ms}ms）`;
+    } catch (error) {
+      node.textContent = `不可用 · ${error.message}`;
+    }
+    button.disabled = false;
+  }
+  async function runOnlineTest(word = 'resilience') {
+    const node = $('diag-online'), button = $('test-online');
+    button.disabled = true;
+    node.textContent = '请求中…';
+    const started = performance.now();
+    try {
+      const onlineEngine = WordTapEngine.createEngine(deps('online'));
+      const result = await onlineEngine.lookup(word);
+      const ms = Math.round(performance.now() - started);
+      node.textContent = result.status === 'ok' && result.source === 'online'
+        ? `正常 · ${word} → ${result.entry.translation.slice(0, 40)}（${ms}ms）`
+        : `失败 · ${result.message || `回退到${result.source === 'offline' ? '离线' : '未知'}词典`}（${ms}ms）`;
+    } catch (error) {
+      node.textContent = `失败 · ${error.message}`;
+    }
+    button.disabled = false;
+  }
+  function renderDiagnostics(stored) {
+    const injection = stored.lastInjection;
+    $('diag-injection').textContent = injection
+      ? `已注入 · ${timeText(injection.at)} · v${injection.version || '?'} · ${String(injection.href || '').slice(0, 60)}`
+      : '还没有记录：请刷新一个网页后回来看（安装/更新后必须刷新文章页）。';
+    const last = (stored.history || [])[0];
+    $('diag-last').textContent = last
+      ? `${last.word} · ${last.source === 'online' ? '在线' : last.source === 'both' ? '离线+在线' : '离线'} · ${timeText(last.time)}`
+      : '暂无';
+    renderErrors(stored.debugLog);
+  }
+
+  /* ---------- wiring ---------- */
+  chrome.storage.local.get(['settings', 'favorites', 'history', 'debugLog', 'lastInjection'], stored => {
+    if (chrome.runtime.lastError) { status.textContent = '读取失败，请重新加载扩展。'; return; }
+    display(stored.settings);
+    renderFavorites(stored.favorites);
+    renderHistory(stored.history);
+    renderDiagnostics(stored);
+    chrome.storage.local.get(['lastInjection'], latest => {
+      if (latest.lastInjection) $('diag-injection').textContent =
+        `已注入 · ${timeText(latest.lastInjection.at)} · v${latest.lastInjection.version || '?'} · ${String(latest.lastInjection.href || '').slice(0, 60)}`;
+    });
+    if (!$('diag-offline').textContent.includes('正常')) runOfflineTest();
+  });
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes.settings) display(changes.settings.newValue);
+    if (area !== 'local') return;
+    if (changes.settings) display(changes.settings.newValue);
+    if (changes.favorites) renderFavorites(changes.favorites.newValue);
+    if (changes.history) renderHistory(changes.history.newValue);
+    if (changes.debugLog) renderErrors(changes.debugLog.newValue);
+    if (changes.lastInjection) {
+      const value = changes.lastInjection.newValue;
+      $('diag-injection').textContent = value ? `已注入 · ${timeText(value.at)} · v${value.version || '?'} · ${String(value.href || '').slice(0, 60)}` : '还没有记录';
+    }
   });
-  cacheButton.addEventListener('click', () => {
-    cacheButton.disabled = true;
+  radios.forEach(radio => radio.addEventListener('change', () => { if (radio.checked) save({ mode: radio.value }); }));
+  linkWords.addEventListener('change', () => save({ linkWords: linkWords.checked }));
+  debug.addEventListener('change', () => save({ debug: debug.checked }));
+  $('clear-cache').addEventListener('click', () => {
     chrome.storage.local.remove('onlineCache', () => {
-      document.getElementById('cache-status').textContent = chrome.runtime.lastError ? '清除失败，请重试。' : '已清除联网缓存，离线词典不受影响。';
-      cacheButton.disabled = false;
+      $('cache-status').textContent = chrome.runtime.lastError ? '清除失败，请重试。' : '已清除联网缓存，离线词典不受影响。';
     });
   });
+  $('clear-history').addEventListener('click', () => chrome.storage.local.set({ history: [] }));
+  $('clear-favorites').addEventListener('click', () => chrome.storage.local.set({ favorites: {} }));
+  $('clear-debug').addEventListener('click', () => chrome.storage.local.set({ debugLog: [], lastInjection: null }));
+  $('test-offline').addEventListener('click', () => runOfflineTest());
+  $('test-online').addEventListener('click', () => runOnlineTest());
   fetch('dict/meta.json').then(response => response.json()).then(meta => {
-    document.getElementById('dictionary-count').textContent = `内置 ${meta.entries.toLocaleString('zh-CN')} 条英汉单词释义（不含多词短语），无需另行下载。`;
+    $('dictionary-count').textContent = `内置 ${meta.entries.toLocaleString('zh-CN')} 条英汉单词释义（不含多词短语），无需另行下载。`;
   }).catch(() => {});
 })();

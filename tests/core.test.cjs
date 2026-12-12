@@ -34,9 +34,9 @@ test('a stationary short tap looks up; swipe, long press, cancel and pinch do no
 });
 
 test('settings only choose dictionary strategy; there is no extra enable switch', () => {
-  assert.deepEqual(Core.cleanSettings({ mode: 'invalid', enabled: false }), { mode: 'auto' });
-  assert.deepEqual(Core.cleanSettings({ mode: 'offline' }), { mode: 'offline' });
-  assert.deepEqual(Core.cleanSettings({ mode: 'online' }), { mode: 'online' });
+  assert.deepEqual(Core.cleanSettings({ mode: 'invalid', enabled: false }), { mode: 'auto', debug: false, linkWords: false });
+  assert.deepEqual(Core.cleanSettings({ mode: 'offline' }), { mode: 'offline', debug: false, linkWords: false });
+  assert.deepEqual(Core.cleanSettings({ mode: 'both', debug: true, linkWords: true }), { mode: 'both', debug: true, linkWords: true });
 });
 
 test('positions the compact popup inside a small phone viewport', () => {
@@ -58,4 +58,31 @@ test('online translations decode entities as text and report upstream limits/err
   assert.throws(() => Core.parseOnline({ responseStatus: 200, quotaFinished: true, responseData: { translatedText: 'limit' } }), /额度/);
   assert.throws(() => Core.parseOnline({ responseStatus: 200, responseData: { translatedText: '' } }), /释义/);
   assert.throws(() => Core.parseOnline({ responseStatus: 500 }), /在线/);
+});
+
+test('extracts accented, hyphenated and possessive words without punctuation', () => {
+  assert.equal(Core.normalizeWord('beautiful,'), 'beautiful');
+  assert.equal(Core.normalizeWord('world.'), 'world');
+  assert.equal(Core.normalizeWord("don't"), "don't");
+  assert.equal(Core.normalizeWord('well-known'), 'well-known');
+  assert.equal(Core.normalizeWord("people's"), "people's");
+  assert.equal(Core.normalizeWord('AI-powered'), 'ai-powered');
+  assert.equal(Core.normalizeWord('café'), 'café');
+  assert.equal(Core.normalizeWord('naïve'), 'naïve');
+  assert.equal(Core.asciiFold('café'), 'cafe');
+  assert.equal(Core.normalizeWord('中文'), '');
+  assert.equal(Core.normalizeWord('word123'), '');
+  const text = 'A café in Zürich, well-known for naïve art.';
+  assert.equal(Core.wordAt(text, 3).word, 'café');
+  assert.equal(Core.wordAt(text, text.indexOf('well') + 2).word, 'well-known');
+});
+
+test('turns a browser selection into one lookup and reports the extra words', () => {
+  assert.equal(Core.selectionQuery('  artificial  ').word, 'artificial');
+  assert.equal(Core.selectionQuery('artificial,').word, 'artificial');
+  const phrase = Core.selectionQuery('artificial intelligence is accelerating');
+  assert.equal(phrase.word, 'artificial');
+  assert.equal(phrase.count, 4);
+  assert.equal(Core.selectionQuery('...'), null);
+  assert.equal(Core.selectionQuery('中文'), null);
 });

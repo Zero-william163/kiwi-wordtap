@@ -1,15 +1,45 @@
-/* Dictionary engine shared by the extension background and the local test page. */
+/* Dictionary engine shared by the content script, the background and the local test page.
+   One place decides offline / online / both, and every result uses the same shape. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.WordTapEngine = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
+  // Compact lemma table for the common irregulars people actually tap while reading.
+  const IRREGULAR = {
+    went: 'go', gone: 'go', better: 'good', best: 'good', worse: 'bad', worst: 'bad',
+    men: 'man', women: 'woman', children: 'child', people: 'person', feet: 'foot',
+    teeth: 'tooth', mice: 'mouse', ran: 'run', came: 'come', said: 'say', seen: 'see',
+    saw: 'see', made: 'make', took: 'take', taken: 'take', gave: 'give', given: 'give',
+    found: 'find', thought: 'think', bought: 'buy', brought: 'bring', began: 'begin',
+    begun: 'begin', wrote: 'write', written: 'write', spoke: 'speak', spoken: 'speak',
+    held: 'hold', built: 'build', sent: 'send', told: 'tell', grew: 'grow', grown: 'grow',
+    knew: 'know', known: 'know', left: 'leave', lost: 'lose', paid: 'pay', met: 'meet',
+    led: 'lead', rose: 'rise', risen: 'rise', fell: 'fall', fallen: 'fall', kept: 'keep'
+  };
+  function suffixes(word) {
+    const out = [];
+    const add = value => { if (value && value.length > 1) out.push(value); };
+    if (word.endsWith("'s")) add(word.slice(0, -2));
+    if (word.endsWith('ies')) add(word.slice(0, -3) + 'y');
+    if (word.endsWith('ied')) add(word.slice(0, -3) + 'y');
+    if (word.endsWith('es')) add(word.slice(0, -2));
+    if (word.endsWith('s')) add(word.slice(0, -1));
+    if (word.endsWith('ed')) { add(word.slice(0, -2)); add(word.slice(0, -1)); }
+    if (word.endsWith('ing')) { add(word.slice(0, -3)); add(word.slice(0, -3) + 'e'); }
+    if (word.endsWith('er')) { add(word.slice(0, -2)); add(word.slice(0, -1)); }
+    if (word.endsWith('est')) add(word.slice(0, -3));
+    if (word.endsWith('ly')) add(word.slice(0, -2));
+    if (IRREGULAR[word]) add(IRREGULAR[word]);
+    return out;
+  }
   function createEngine({ core, getLocal, setLocal, loadShard, fetchOnline, now = Date.now }) {
     const shards = new Map(), pending = new Map();
     let onlinePending = new Map(), saveQueue = Promise.resolve();
     const TTL = 30 * 24 * 60 * 60 * 1000;
     const own = (object, key) => Object.prototype.hasOwnProperty.call(object || {}, key);
+
     async function shard(word) {
       const key = core.shardKey(word);
       if (!shards.has(key)) {
@@ -21,17 +51,22 @@
       }
       return shards.get(key);
     }
+    function candidates(word) {
+      const list = [word];
+      const folded = core.asciiFold ? core.asciiFold(word) : word;
+      if (folded !== word) list.push(folded);
+      for (const base of suffixes(word)) list.push(base, core.asciiFold ? core.asciiFold(base) : base);
+      return [...new Set(list.filter(Boolean))];
+    }
     async function offline(word) {
-      const data = await shard(word);
-      if (own(data.entries, word)) return { entry: data.entries[word], matched: word };
-      const bases = own(data.aliases, word) ? data.aliases[word] : [];
-      for (const base of bases) {
-        const other = await shard(base);
-        if (own(other.entries, base)) return { entry: other.entries[base], matched: base };
-      }
-      if (word.endsWith("'s")) {
-        const base = word.slice(0, -2), other = await shard(base);
-        if (own(other.entries, base)) return { entry: other.entries[base], matched: base };
+      for (const candidate of candidates(word)) {
+        const data = await shard(candidate);
+        if (own(data.entries, candidate)) return { entry: data.entries[candidate], matched: candidate };
+        const aliases = own(data.aliases, candidate) ? data.aliases[candidate] : [];
+        for (const base of aliases) {
+          const other = await shard(base);
+          if (own(other.entries, base)) return { entry: other.entries[base], matched: base };
+        }
       }
       return null;
     }
@@ -63,23 +98,57 @@
       onlinePending.set(word, request);
       try { return await request; } finally { onlinePending.delete(word); }
     }
+    async function localResult(word) {
+      try { return await offline(word); }
+      catch (_) { return { error: '离线词典读取失败，请重新加载扩展' }; }
+    }
     async function run(word, mode, stored, forceOnline) {
-      let localError = '';
-      async function local() {
-        try { return await offline(word); }
-        catch (_) { localError = '离线词典读取失败，请重新加载扩展'; return null; }
+      const wantOffline = mode !== 'online' || !forceOnline;
+      const wantOnline = mode === 'online' || mode === 'both' || forceOnline ||
+        (mode === 'auto' && !forceOnline);
+      let local = null, localError = '';
+      if (wantOffline) {
+        const result = await localResult(word);
+        if (result && result.error) localError = result.error;
+        else local = result;
       }
-      if (mode === 'offline' || (mode === 'auto' && !forceOnline)) {
-        const result = await local();
-        if (result) return { status: 'ok', word, mode, source: 'offline', ...result };
-        if (mode === 'offline') return { status: localError ? 'error' : 'miss', word, mode, message: localError || '离线词典未收录这个词。可在扩展设置中选择「离线优先」。' };
+      if (mode === 'both') {
+        const [localSettled, onlineSettled] = await Promise.all([
+          Promise.resolve(local),
+          online(word, stored).catch(error => ({ error: error?.message || '联网查词失败' }))
+        ]);
+        const sources = [];
+        if (localSettled) sources.push('offline');
+        if (onlineSettled.source === 'online') sources.push('online');
+        if (!sources.length) {
+          return { status: localError && onlineSettled.error ? 'error' : 'miss', word, mode,
+            message: onlineSettled.error || localError || '两个词典都没有查到这个词。' };
+        }
+        const entry = localSettled ? localSettled.entry : onlineSettled.entry;
+        return {
+          status: 'ok', word, mode, source: 'both', sources,
+          entry, matched: localSettled ? localSettled.matched : word,
+          onlineEntry: onlineSettled.source === 'online' ? onlineSettled.entry : null,
+          notice: localError || (onlineSettled.error && sources.includes('offline') ? '在线词典暂时不可用，已显示离线释义。' : '')
+        };
+      }
+      if (mode !== 'online' && local) {
+        return { status: 'ok', word, mode, source: 'offline', ...local };
+      }
+      if (mode === 'offline') {
+        return { status: localError ? 'error' : 'miss', word, mode,
+          message: localError || '离线词典未收录这个词。可在扩展设置中选择「离线优先」。' };
       }
       try {
-        return { status: 'ok', word, mode, ...await online(word, stored), notice: localError };
+        const result = await online(word, stored);
+        return { status: 'ok', word, mode, ...result, notice: localError };
       } catch (error) {
         if (mode === 'online' || forceOnline) {
-          const result = await local();
-          if (result) return { status: 'ok', word, mode, source: 'offline', ...result, notice: '联网未成功，已显示离线释义。' };
+          if (local) return { status: 'ok', word, mode, source: 'offline', ...local, notice: '联网未成功，已显示离线释义。' };
+          const fallback = await localResult(word);
+          if (fallback && !fallback.error) {
+            return { status: 'ok', word, mode, source: 'offline', ...fallback, notice: '联网未成功，已显示离线释义。' };
+          }
         }
         return { status: 'error', word, mode, message: error?.message || '联网查词失败，请检查网络或改用离线词典。' };
       }
@@ -89,7 +158,7 @@
       if (!word) return { status: 'error', message: '请轻点一个英文单词' };
       let stored;
       try { stored = await getLocal(['settings', 'onlineCache']); }
-      catch (_) { return { status: 'error', word, message: '无法读取设置，请重新加载扩展并刷新文章。' }; }
+      catch (_) { return { status: 'error', word, message: '无法读取扩展设置，请重新加载扩展并刷新文章。' }; }
       const mode = core.cleanSettings(stored.settings).mode;
       const forceOnline = options.online === true && mode !== 'offline';
       const key = `${mode}:${forceOnline}:${word}`;
@@ -99,5 +168,5 @@
     }
     return { lookup };
   }
-  return { createEngine };
+  return { createEngine, suffixes };
 });
