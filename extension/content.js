@@ -40,6 +40,10 @@
      click may recover the same transaction when classification or extraction failed. */
   let txnId = 0, txnLookedUp = false, lastPointerUp = null;
   let scrollRestore = null, scrollIdleTimer = 0;
+  /* Small word cache: repeated taps must not wait for the network again. */
+  const wordCache = new Map();
+  const CACHE_TTL = 10 * 60 * 1000, CACHE_MAX = 60;
+  const cacheKeyFor = word => `${settings.defaultDictionary || 'youdao'}|${settings.mode || 'auto'}|${word}`;
   let gesture = null, sequence = 0, lastWord = '', lastRaw = '', lastAnchor = null, lastAnchorScroll = null, viewportFrame = 0, lastLookupAt = 0;
   let backgroundRetryAt = 0;
   const activePointers = new Map();
@@ -728,9 +732,26 @@
     log('info', online ? 'online lookup started' : 'offline lookup started', word);
     const started = Date.now();
     try {
-      const result = manager
-        ? await manager.lookup(word, { fresh: options.fresh === true })
-        : await requestLookup(word, online);
+      let result;
+      if (manager) {
+        const key = cacheKeyFor(word);
+        const hit = wordCache.get(key);
+        if (!options.fresh && hit && Date.now() - hit.at < CACHE_TTL) {
+          result = hit.result;
+          log('info', 'cache hit', { word, ms: Math.round(performance.now() - started) });
+        } else {
+          const t0 = performance.now();
+          result = await manager.lookup(word, { fresh: options.fresh === true });
+          const ms = Math.round(performance.now() - t0);
+          log('info', 'lookup timing', { word, ms, fresh: options.fresh === true });
+          if (result.status === 'ok') {
+            wordCache.set(key, { at: Date.now(), result });
+            if (wordCache.size > CACHE_MAX) wordCache.delete(wordCache.keys().next().value);
+          }
+        }
+      } else {
+        result = await requestLookup(word, online);
+      }
       if (request !== sequence) { log('info', 'stale result ignored', word); return; }
       renderManager(result, display, options);
       const okLabels = (result.sources || []).filter(source => source.status === 'ok').map(source => source.label);

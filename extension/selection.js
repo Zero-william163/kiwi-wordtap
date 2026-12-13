@@ -9,8 +9,8 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
   const MAX_CHARS = 5000;
-  const STABLE_MS = 800;      // range must stop changing for this long
-  const POLL_MS = 250;
+  const STABLE_MS = 300;      // range must stop changing for this long
+  const POLL_MS = 150;
   const WORD_RE = /^[A-Za-z\u00C0-\u024F]+(?:['’-][A-Za-z\u00C0-\u024F]+)*[,.;:!?]*$/;
 
   function classify(text) {
