@@ -507,6 +507,9 @@
     notice.textContent = '能看到这张卡片，说明点击识别、脚本注入和弹窗渲染都正常。';
   }
   const state = { entry: null };
+  // The last fully rendered panel, kept so it can be redrawn after a swipe.
+  let panelPayload = null;
+  const payloadFor = () => panelPayload;
   function firstDefinitionText(result) {
     for (const source of result.sources || []) {
       for (const group of source.groups || []) {
@@ -883,8 +886,8 @@
       gesture.moved = true;
       clearTimeout(longPressTimer);
       // Swiping: the panel must not block the gesture. Bring it back once the finger lifts.
-      if (host.style.display !== 'none' && state.lastPayload) {
-        scrollRestore = state.lastPayload;
+      if (host.style.display !== 'none' && payloadFor()) {
+        scrollRestore = payloadFor();
         hide();
       }
       clearTimeout(scrollIdleTimer);
@@ -1031,8 +1034,8 @@
     if (!lastAnchorScroll || !moved(lastAnchorScroll)) return;
     // The panel must never sit on the text you are scrolling towards: hide it now,
     // then bring it back at the bottom edge once the page has settled.
-    if (host.style.display !== 'none' && state.lastPayload) {
-      scrollRestore = state.lastPayload;
+    if (host.style.display !== 'none' && payloadFor()) {
+      scrollRestore = payloadFor();
       hide();
     }
     clearTimeout(scrollIdleTimer);
