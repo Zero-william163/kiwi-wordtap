@@ -450,6 +450,15 @@
     return selection && !selection.isCollapsed && selection.toString().trim().length > 0;
   }
   function position() {
+    if (selectionActive()) {
+      // Never overlay the selected range or its handles.
+      const width = Math.min(350, innerWidth - 16);
+      panel.style.width = width + 'px';
+      panel.style.maxHeight = Math.min(30, (innerHeight * 0.3)) + 'vh';
+      panel.style.left = Math.max(8, (innerWidth - width) / 2) + 'px';
+      panel.style.top = (innerHeight - Math.min(panel.scrollHeight || 180, innerHeight * 0.3) - 12) + 'px';
+      return;
+    }
     if (!lastAnchor) return;
     const vv = window.visualViewport;
     const viewport = { width: vv?.width || innerWidth, height: vv?.height || innerHeight, left: vv?.offsetLeft || 0, top: vv?.offsetTop || 0 };
@@ -1003,8 +1012,11 @@
   }, { capture: true, passive: true });
   document.addEventListener('selectionchange', () => {
     const current = selectionText();
-    if (current && current !== selectionTextAtDown) { selectionSeen = true; enterSelectionMode('selectionchange'); }
-    else if (gestureState === 'SELECTION_MODE') {
+    if (current) {
+      // Selection owns the screen: close the word panel even if the range predates this tap.
+      selectionSeen = true;
+      enterSelectionMode('selectionchange');
+    } else if (gestureState === 'SELECTION_MODE') {
       selectionHoldUntil = Date.now() + 400;
       setGestureState('IDLE', '选区已清除');
     }
