@@ -44,6 +44,16 @@
     $('local-voice-settings').hidden = settings.voiceSource !== 'local';
     selectionRadios.forEach(radio => { radio.checked = radio.value === settings.selectionMode; });
     regionRadios.forEach(radio => { radio.checked = radio.value === settings.regionMode; });
+    const select = $('default-site');
+    if (globalThis.WordTapSites && select) {
+      select.replaceChildren(...WordTapSites.SITES.map(site => {
+        const option = document.createElement('option');
+        option.value = site.id;
+        option.textContent = `${site.label}（${site.region === 'cn' ? '国内' : '海外'}）`;
+        option.selected = site.id === settings.defaultSite;
+        return option;
+      }));
+    }
     $('selection-delay').value = String(settings.selectionDelay);
     $('delay-value').textContent = String(settings.selectionDelay);
     for (const id of ['freeDictionary', 'wiktionary', 'youdao', 'merriam', 'collins']) {
@@ -388,6 +398,7 @@
   sourceRadios.forEach(radio => radio.addEventListener('change', () => { if (radio.checked) save({ voiceSource: radio.value }); }));
   selectionRadios.forEach(radio => radio.addEventListener('change', () => { if (radio.checked) save({ selectionMode: radio.value }); }));
   regionRadios.forEach(radio => radio.addEventListener('change', () => { if (radio.checked) save({ regionMode: radio.value }); }));
+  $('default-site').addEventListener('change', () => save({ defaultSite: $('default-site').value }));
   $('selection-delay').addEventListener('input', () => { $('delay-value').textContent = $('selection-delay').value; });
   $('selection-delay').addEventListener('change', () => save({ selectionDelay: Number($('selection-delay').value) }));
   for (const id of ['freeDictionary', 'wiktionary', 'youdao', 'merriam', 'collins']) {

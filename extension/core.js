@@ -10,6 +10,7 @@
     voiceSource: 'online', voiceUK: '', voiceUS: '', rate: 0.9,
     selectionMode: 'auto', selectionDelay: 500, translateSelection: true, targetLang: 'zh-CN',
     regionMode: 'auto',
+    defaultSite: 'youdao',
     enabledSites: ['youdao', 'baidu', 'iciba', 'dictcn', 'cambridge', 'oxford', 'merriam', 'collins', 'longman', 'wiktionary']
   });
   const ALL_SITES = ['youdao', 'baidu', 'iciba', 'dictcn', 'cambridge', 'oxford', 'merriam', 'collins', 'longman', 'wiktionary'];
@@ -97,6 +98,7 @@
       translateSelection: input?.translateSelection !== false,
       targetLang: typeof input?.targetLang === 'string' && input.targetLang ? input.targetLang : 'zh-CN',
       regionMode: ['auto', 'cn', 'intl'].includes(input?.regionMode) ? input.regionMode : 'auto',
+      defaultSite: typeof input?.defaultSite === 'string' && input.defaultSite ? input.defaultSite : 'youdao',
       enabledSites: Array.isArray(input?.enabledSites)
         ? ALL_SITES.filter(id => input.enabledSites.includes(id))
         : ALL_SITES.slice(),

@@ -288,6 +288,14 @@
     .tabs{display:flex;gap:6px;overflow-x:auto;margin:4px 0 8px;padding-bottom:2px;scrollbar-width:none}
     .tabs button{flex:none;border:1px solid #d6e0f2;background:transparent;color:#4a6bd8;border-radius:999px;padding:5px 10px;font:600 12px system-ui;cursor:pointer}
     .tabs button[aria-selected="true"]{background:#e8efff;border-color:#b9cdf5}
+    .online-block{position:relative;margin-bottom:10px;padding-right:96px}
+    .block-title{font-size:12px;color:#4a6bd8;font-weight:700;margin:2px 0 6px}
+    .site.primary{width:100%;min-height:44px;font-size:14px;background:#e8efff;border-color:#b9cdf5}
+    .cycle{position:absolute;right:12px;top:12px;min-height:32px;padding:4px 8px;font-size:12px}
+    .others{margin-top:6px}
+    .others summary{font-size:12px;color:#5b6c87;cursor:pointer;padding:4px 0}
+    .others .site-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+    .site-row .site{min-height:36px;font-size:12px;padding:5px 9px}
     .section{border-top:1px dashed #e2e9f6;padding-top:8px;margin-top:8px}
     .section:first-child{border-top:0;padding-top:0;margin-top:0}
     .source-head{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#4a6bd8;font-weight:700;margin-bottom:4px}
@@ -469,7 +477,7 @@
     definition.replaceChildren(...lines);
     notice.textContent = '能看到这张卡片，说明点击识别、脚本注入和弹窗渲染都正常。';
   }
-  const state = { entry: null };
+  const state = { entry: null, siteOverride: '', lastRender: null };
   function entryLines(entry) {
     if (!entry || typeof entry.translation !== 'string') return [];
     return entry.translation.split('\n').map(line => line.trim()).filter(Boolean);
@@ -481,6 +489,7 @@
   /* Online-first presentation: dictionary website buttons first, then the offline
      ECDICT entry. Nothing here claims an online definition was fetched. */
   function renderEntry(result, display, options) {
+    state.lastRender = { result, display, options };
     const shown = display || result.word || '';
     const entry = result.entry || {};
     const matched = result.matched && result.matched !== result.word ? result.matched : '';
@@ -491,22 +500,45 @@
       : (generic ? `/${generic}/（通用音标）` : '');
 
     const blocks = [];
-    if (Sites && settings.mode !== 'offline') {
+    const sites = orderedSites;
+    let preferred = null;
+    if (Sites && settings.mode !== 'offline' && sites.length) {
+      preferred = sites.find(site => site.id === (state.siteOverride || settings.defaultSite)) || sites[0];
       const online = el('div', 'online-block');
-      online.append(el('div', 'block-title', '在线词典（在新标签页打开）'));
-      const row = el('div', 'site-row');
-      for (const site of orderedSites) {
-        const button = el('button', 'site', site.label);
-        button.type = 'button';
-        button.title = site.note || '';
-        button.addEventListener('click', () => openSite(site.id, result.word || shown));
-        row.append(button);
+      const head = el('div', 'block-title');
+      head.textContent = `在线词典 · 默认「${(sites.find(site => site.id === settings.defaultSite) || preferred).label}」`;
+      online.append(head);
+      const primary = el('button', 'site primary', `在 ${preferred.label} 查「${result.word || shown}」`);
+      primary.type = 'button';
+      primary.addEventListener('click', () => openSite(preferred.id, result.word || shown));
+      online.append(primary);
+      if (sites.length > 1) {
+        const cycle = el('button', 'cycle', '换一个词典');
+        cycle.type = 'button';
+        cycle.addEventListener('click', () => {
+          const index = sites.findIndex(site => site.id === preferred.id);
+          state.siteOverride = sites[(index + 1) % sites.length].id;
+          if (state.lastRender) renderEntry(state.lastRender.result, state.lastRender.display, state.lastRender.options);
+        });
+        const details = el('details', 'others');
+        const summary = document.createElement('summary');
+        summary.textContent = `其他词典（${sites.length - 1}）`;
+        const row = el('div', 'site-row');
+        for (const site of sites) {
+          if (site.id === preferred.id) continue;
+          const button = el('button', 'site', site.label);
+          button.type = 'button';
+          button.title = site.note || '';
+          button.addEventListener('click', () => openSite(site.id, result.word || shown));
+          row.append(button);
+        }
+        details.append(summary, row);
+        online.append(cycle, details);
       }
-      online.append(row);
       blocks.push(online);
-      source.textContent = '在线词典 · ' + orderedSites.slice(0, 2).map(site => site.label).join(' / ');
-    } else {
-      source.textContent = '离线词典 · ECDICT';
+      source.textContent = `在线词典 · ${preferred.label}`;
+    } else if (settings.mode === 'offline') {
+      source.textContent = '仅离线模式';
     }
 
     const offline = el('div', 'offline-block');
@@ -529,6 +561,9 @@
     if (options.proper && result.status !== 'ok') {
       hints.push(`「${shown}」首字母大写，可能是人名或专有名词；词典不提供人物资料，也不会编造。`);
     }
+    if (result.status !== 'ok' && preferred) {
+      hints.unshift(`离线词典未收录这个词，已临时改用「${preferred.label}」；下次查词仍使用默认词典。`);
+    }
     hints.push('滑动文章、轻点空白或按 Esc 收起');
     notice.textContent = hints.filter(Boolean).join('\n');
 
@@ -550,6 +585,8 @@
   async function lookup(word, anchor, online = false, options = {}) {
     const request = ++sequence;
     lastLookupAt = Date.now();
+    // A dictionary substitution only lasts for this word; the next lookup uses the default again.
+    state.siteOverride = '';
     if (voiceManager) voiceManager.stop();
     if (audioController) audioController.stop();
     const display = options.raw || word;
@@ -576,7 +613,7 @@
     const started = Date.now();
     try {
       const result = engine
-        ? await engine.lookup(word, { online: false })
+        ? await engine.lookup(word, { online: false, offline: true })
         : { status: 'error', word, message: '离线词典未加载' };
       if (request !== sequence) { log('info', 'stale result ignored', word); return; }
       renderEntry(result, display, options);
