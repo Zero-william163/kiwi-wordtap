@@ -78,7 +78,7 @@ test('only the chosen dictionary is shown, and ECDICT steps in when it has nothi
 
   const offlineOnly = await build('ecdict').lookup('beautiful');
   assert.deepEqual(offlineOnly.sources.map(source => source.id), ['ecdict']);
-  assert.equal(offlineOnly.sources[0].fallback, true);
+  assert.notEqual(offlineOnly.sources[0].fallback, true, 'a chosen ECDICT is the primary source, not a fallback');
 });
 
 test('a failing default dictionary falls back to ECDICT and says so', async () => {
