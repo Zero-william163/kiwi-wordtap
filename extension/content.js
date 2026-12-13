@@ -29,7 +29,7 @@
     setGestureState('SELECTION_MODE', reason);
     if (host.style.display !== 'none') hide();
   }
-  let lastTapAt = 0, lookupLoading = false;
+  let lastTapAt = 0, lookupLoading = false, selectionHoldUntil = 0;
   let gesture = null, sequence = 0, lastWord = '', lastRaw = '', lastAnchor = null, lastAnchorScroll = null, viewportFrame = 0, lastLookupAt = 0;
   let backgroundRetryAt = 0;
   const activePointers = new Map();
@@ -279,8 +279,8 @@
   style.textContent = `
     :host{color-scheme:light dark}
     *{box-sizing:border-box}
-    .panel{position:fixed;pointer-events:auto;font:15px/1.55 system-ui,-apple-system,"Noto Sans",sans-serif;letter-spacing:normal;text-align:left;direction:ltr;background:#fff;color:#192840;border:1px solid #cfd9ed;border-radius:14px;box-shadow:0 10px 34px #15234230;overflow:auto;overscroll-behavior:auto;padding:14px 16px 10px;max-width:calc(100vw - 16px);scrollbar-width:thin}
-    .heading{display:flex;align-items:flex-start;gap:8px}.word{font-size:23px;font-weight:750;overflow-wrap:anywhere;line-height:1.3;margin:3px 0}.headtext{flex:1;min-width:0}.phonetic{color:#596b86;font-size:13px}
+    .panel{position:fixed;pointer-events:auto;font:15px/1.55 system-ui,-apple-system,"Noto Sans",sans-serif;letter-spacing:normal;text-align:left;direction:ltr;background:#fff;color:#192840;border:1px solid #cfd9ed;border-radius:14px;box-shadow:0 10px 34px #15234230;overflow:auto;overscroll-behavior:auto;padding:10px 12px 8px;max-width:calc(100vw - 16px);scrollbar-width:thin}
+    .heading{display:flex;align-items:flex-start;gap:8px}.word{font-size:21px;font-weight:750;overflow-wrap:anywhere;line-height:1.3;margin:3px 0}.headtext{flex:1;min-width:0}.phonetic{color:#596b86;font-size:13px}
     .close{flex:none;border:0;background:transparent;color:#7b8aa5;font-size:24px;line-height:1;padding:2px 6px;min-width:36px;min-height:36px;border-radius:9px;cursor:pointer}.close:hover{background:#eef2fa}
     .source{font-size:12px;color:#4a6bd8;margin:6px 0 8px;font-weight:650}
     .definition{font-size:16px;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -290,7 +290,7 @@
     .tabs{display:flex;gap:6px;overflow-x:auto;margin:4px 0 8px;padding-bottom:2px;scrollbar-width:none}
     .tabs button{flex:none;border:1px solid #d6e0f2;background:transparent;color:#4a6bd8;border-radius:999px;padding:5px 10px;font:600 12px system-ui;cursor:pointer}
     .tabs button[aria-selected="true"]{background:#e8efff;border-color:#b9cdf5}
-    .more{width:100%;margin-top:6px;min-height:36px;font:600 13px system-ui;border:1px dashed #cfd9ed;background:transparent;color:#4a6bd8;border-radius:9px;cursor:pointer}
+    .more{width:100%;margin-top:4px;min-height:32px;font:600 13px system-ui;border:1px dashed #cfd9ed;background:transparent;color:#4a6bd8;border-radius:9px;cursor:pointer}
     .ex{font-size:12px;color:#6c7a90;margin:2px 0 6px 26px}
     .section{border-top:1px dashed #e2e9f6;padding-top:8px;margin-top:8px}
     .section:first-child{border-top:0;padding-top:0;margin-top:0}
@@ -302,7 +302,7 @@
     .merriam-ok{font-size:12px}
     .empty{color:#8794a8;font-size:13px}
     .actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;padding-top:10px;border-top:1px solid #e6ecf7}
-    .actions button{border:1px solid #d6e0f2;background:#f6f9ff;color:#28406d;border-radius:9px;padding:8px 12px;min-height:40px;font:600 13px system-ui;cursor:pointer}
+    .actions button{border:1px solid #d6e0f2;background:#f6f9ff;color:#28406d;border-radius:9px;padding:6px 10px;min-height:36px;font:600 12px system-ui;cursor:pointer}
     .actions button:hover{background:#eaf1ff}.actions button[hidden]{display:none}
     @media (prefers-color-scheme:dark){.panel{background:#151f31;color:#eaf1ff;border-color:#26344c}.phonetic{color:#9fb0c9}.tabs button{color:#8fb0ff;border-color:#2c3d5b}.section{border-top-color:#26344c}.source-head{color:#8fb0ff}.pos,.empty{color:#93a3ba}.close{color:#9fb0c9}.close:hover{background:#1e2b41}.definition .english{color:#bccbe0}.notice{color:#93a3ba}.actions{border-top-color:#26344c}.actions button{background:#1b2740;border-color:#2c3d5b;color:#dbe7ff}.actions button:hover{background:#22314e}.source{color:#8fb0ff}}
   `;
@@ -452,6 +452,7 @@
   }
 
   function showState(word, anchor, display) {
+    if (selectionActive()) return;   // a visible selection always owns the screen
     lastWord = word;
     lastRaw = display || word;
     lastAnchor = anchor;
@@ -831,14 +832,6 @@
       lowPriority(commitTrace());
       return;
     }
-    if (longPressReached && !selectionActive()) {
-      // Long press that produced no selection: do not fall back to tap lookup, and do
-      // not leave the state machine stuck for the next touch.
-      longPressReached = false;
-      setGestureState('IDLE', '长按但无选区');
-      lowPriority(commitTrace());
-      return;
-    }
     longPressReached = false;
     if (!trace) startTrace('pointerup', { x: Math.round(event.clientX), y: Math.round(event.clientY) });
     step('B 收到 pointerup', true, { x: Math.round(event.clientX), y: Math.round(event.clientY) });
@@ -853,7 +846,11 @@
       scrollX, scrollY, pointerId: event.pointerId }, limits);
     step('F 手势判定', tap, metrics);
     if (!tap) { log('info', 'click event not detected', metrics); lowPriority(commitTrace()); return; }
-    if (selectionActive()) { step('E 当前选区', false, '存在选区，交给选区查询'); lowPriority(commitTrace()); return; }
+    if (selectionActive() || Date.now() < selectionHoldUntil) {
+      step('E 当前选区', false, '存在选区（或刚清除），本次不点词');
+      lowPriority(commitTrace());
+      return;
+    }
     const hit = wordFromPoint(event.clientX, event.clientY);
     if (hit.word) {
       step('G 坐标识别方法', true, hit.method);
@@ -873,6 +870,7 @@
     if (inPopup(event)) return;
     if (isBlocked(event)) { hide(); return; }
     if (gestureState === 'SELECTION_MODE' || selectionSeen || selectionActive()) return;
+    if (Date.now() < selectionHoldUntil) return;
     if (Date.now() - lastTapAt > 900) return;
     if (Date.now() - lastLookupAt < 900) return;
     const hit = wordFromPoint(event.clientX, event.clientY);
@@ -932,7 +930,10 @@
   document.addEventListener('selectstart', () => { gesture = null; selectionSeen = true; enterSelectionMode('selectstart'); }, { capture: true, passive: true });
   document.addEventListener('selectionchange', () => {
     if (selectionActive()) { selectionSeen = true; enterSelectionMode('selectionchange'); }
-    else if (gestureState === 'SELECTION_MODE') setGestureState('IDLE', '选区已清除');
+    else if (gestureState === 'SELECTION_MODE') {
+      selectionHoldUntil = Date.now() + 800;
+      setGestureState('IDLE', '选区已清除');
+    }
   }, { passive: true });
   document.addEventListener('keydown', event => { if (event.key === 'Escape') hide(); });
   window.addEventListener('resize', hide, { passive: true });
