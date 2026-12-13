@@ -85,6 +85,30 @@ async function translateText(text, target) {
   return { text: output.join('\n'), chunks: chunks.length, provider: 'MyMemory' };
 }
 
+async function briefLookup(word) {
+  const url = new URL('https://dict.youdao.com/suggest');
+  url.searchParams.set('num', '1');
+  url.searchParams.set('ver', '3.0');
+  url.searchParams.set('doctype', 'json');
+  url.searchParams.set('cache', 'false');
+  url.searchParams.set('le', 'en');
+  url.searchParams.set('q', word);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const response = await fetch(url.href, { signal: controller.signal, credentials: 'omit', cache: 'no-store' });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const data = await response.json();
+    const entry = (data?.data?.entries || []).find(item => String(item.entry).toLowerCase() === word) || data?.data?.entries?.[0];
+    const explain = String(entry?.explain || '').replace(/\.\.\.$/, '').trim();
+    if (!explain) throw new Error('未收录');
+    return { status: 'ok', word, explain, provider: 'youdao-suggest' };
+  } catch (error) {
+    if (error.name === 'AbortError') throw new Error('联网查词超时（6 秒）');
+    throw error;
+  } finally { clearTimeout(timer); }
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id || !message || typeof message !== 'object') return false;
   if (message.type === 'wordtap:ping') {
@@ -104,6 +128,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (!word) { sendResponse({ status: 'error', message: '请轻点一个英文单词' }); return false; }
     fetchOnline(word).then(sendResponse,
       error => sendResponse({ status: 'error', message: error?.message || '在线词典请求失败' }));
+    return true;
+  }
+  if (message.type === 'wordtap:brief') {
+    const word = WordTapCore.normalizeWord(message.word);
+    if (!word) { sendResponse({ status: 'error', message: '请轻点一个英文单词' }); return false; }
+    briefLookup(word).then(sendResponse, error => sendResponse({ status: 'error', message: error?.message || '在线词典暂不可用' }));
     return true;
   }
   if (message.type === 'wordtap:dict') {

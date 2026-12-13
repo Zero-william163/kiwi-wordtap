@@ -528,7 +528,7 @@
     definition.replaceChildren(...lines);
     notice.textContent = '能看到这张卡片，说明点击识别、脚本注入和弹窗渲染都正常。';
   }
-  const state = { entry: null };
+  const state = { entry: null, briefOnly: false };
   // The last fully rendered panel, kept so it can be redrawn after a swipe.
   let panelPayload = null;
   const payloadFor = () => panelPayload;
@@ -645,6 +645,10 @@
         more.type = 'button';
         more.addEventListener('click', () => {
           state.expanded = true;
+          if (state.briefOnly) {
+            lookup(lastWord, lastAnchor, false, Object.assign({}, options, { expand: true, fresh: true }));
+            return;
+          }
           renderManager(lastManagerResult, shown, options);
         });
         blocks.push(more);
@@ -733,6 +737,24 @@
     const started = Date.now();
     try {
       let result;
+      const wantBrief = settings.displayMode !== 'detailed' && !options.expand;
+      if (engine && wantBrief) {
+        try {
+          const t0 = performance.now();
+          const brief = await askBackground({ type: 'wordtap:brief', word }, 7000);
+          if (brief && brief.status === 'ok' && brief.explain) {
+            log('info', 'brief lookup timing', { word, ms: Math.round(performance.now() - t0) });
+            state.briefOnly = true;
+            renderManager({ status: 'ok', word, matched: word,
+              phonetics: { generic: '', uk: '', us: '' }, audio: {},
+              sources: [{ id: 'youdao', label: '有道（快速）', status: 'ok',
+                groups: [{ partOfSpeech: '', definitions: [{ definition: brief.explain, example: '' }] }] }] }, display, options);
+            favoriteButton.disabled = false;
+            return;
+          }
+        } catch (error) { log('info', 'brief lookup failed, falling back', error.message); }
+      }
+      state.briefOnly = false;
       if (manager) {
         const key = cacheKeyFor(word);
         const hit = wordCache.get(key);
