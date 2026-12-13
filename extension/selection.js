@@ -9,7 +9,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
   const MAX_CHARS = 5000;
-  const DEFAULT_DELAY = 500;
+  const DEFAULT_DELAY = 900;
 
   function classify(text) {
     const value = String(text || '').replace(/\s+/g, ' ').trim();

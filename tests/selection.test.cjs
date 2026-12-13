@@ -16,5 +16,5 @@ test('classifies a single word, a phrase, a sentence and an over-long selection'
 
 test('the selection limit is 5000 characters and the debounce default is 500ms', () => {
   assert.equal(S.MAX_CHARS, 5000);
-  assert.equal(S.DEFAULT_DELAY, 500);
+  assert.equal(S.DEFAULT_DELAY, 900, 'a selection must settle before it is translated');
 });

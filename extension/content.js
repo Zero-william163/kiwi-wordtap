@@ -29,7 +29,7 @@
     setGestureState('SELECTION_MODE', reason);
     if (host.style.display !== 'none') hide();
   }
-  let lastTapAt = 0;
+  let lastTapAt = 0, lookupLoading = false;
   let gesture = null, sequence = 0, lastWord = '', lastRaw = '', lastAnchor = null, lastAnchorScroll = null, viewportFrame = 0, lastLookupAt = 0;
   let backgroundRetryAt = 0;
   const activePointers = new Map();
@@ -461,6 +461,7 @@
     definition.replaceChildren();
     host.style.setProperty('display', 'block', 'important');
     position();
+    lookupLoading = true;
     if (trace) step('K showState 已执行', true, { word, display: getComputedStyle(host).display });
   }
   function renderTestCard(word) {
@@ -660,6 +661,7 @@
       log('error', 'lookup failed', { word, message: error?.message });
     } finally {
       if (request === sequence) {
+        lookupLoading = false;
         onlineButton.disabled = false;
         position();
         lowPriority(commitTrace());
@@ -862,7 +864,7 @@
       step('G 坐标识别方法', false, (hit.reasons || []).join(' | '));
       step('H 是否获得文本节点', false, (hit.reasons || []).join(' | '));
       log('error', 'text extraction failed', { x: Math.round(event.clientX), y: Math.round(event.clientY), reasons: hit.reasons });
-      hide();
+      // Do not hide here: closing and reopening is what made the panel flash.
       lowPriority(commitTrace());
     }
   }, { capture: true, passive: true });
@@ -872,6 +874,7 @@
     if (isBlocked(event)) { hide(); return; }
     if (gestureState === 'SELECTION_MODE' || selectionSeen || selectionActive()) return;
     if (Date.now() - lastTapAt > 900) return;
+    if (Date.now() - lastLookupAt < 900) return;
     const hit = wordFromPoint(event.clientX, event.clientY);
     if (!hit.word) { hide(); return; }
     if (hit.word === lastWord && Date.now() - lastLookupAt < 900) return;
@@ -921,6 +924,8 @@
       return;
     }
     if (gesture && moved(gesture)) gesture.cancelled = true;
+    // A page that reflows or fires a late scroll must not close a panel that is loading.
+    if (lookupLoading) return;
     if (host.style.display !== 'none' && lastAnchorScroll && moved(lastAnchorScroll)) hide();
   }, { capture: true, passive: true });
   document.addEventListener('contextmenu', () => { gesture = null; enterSelectionMode('contextmenu'); }, { capture: true, passive: true });
