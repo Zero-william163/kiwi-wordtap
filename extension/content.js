@@ -288,14 +288,17 @@
     .tabs{display:flex;gap:6px;overflow-x:auto;margin:4px 0 8px;padding-bottom:2px;scrollbar-width:none}
     .tabs button{flex:none;border:1px solid #d6e0f2;background:transparent;color:#4a6bd8;border-radius:999px;padding:5px 10px;font:600 12px system-ui;cursor:pointer}
     .tabs button[aria-selected="true"]{background:#e8efff;border-color:#b9cdf5}
-    .online-block{position:relative;margin-bottom:10px;padding-right:96px}
-    .block-title{font-size:12px;color:#4a6bd8;font-weight:700;margin:2px 0 6px}
-    .site.primary{width:100%;min-height:44px;font-size:14px;background:#e8efff;border-color:#b9cdf5}
-    .cycle{position:absolute;right:12px;top:12px;min-height:32px;padding:4px 8px;font-size:12px}
-    .others{margin-top:6px}
-    .others summary{font-size:12px;color:#5b6c87;cursor:pointer;padding:4px 0}
-    .others .site-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-    .site-row .site{min-height:36px;font-size:12px;padding:5px 9px}
+    .def-group{display:flex;flex-direction:column;gap:4px}
+    .def-row{display:flex;gap:8px;align-items:baseline}
+    .def-index{flex:none;min-width:18px;height:18px;border-radius:50%;background:#eef3ff;color:#4a6bd8;font:700 11px system-ui;line-height:18px;text-align:center}
+    .def-text{font-size:15px;line-height:1.5;overflow-wrap:anywhere}
+    .online-block{margin-top:10px;border-top:1px dashed #e2e9f6;padding-top:10px}
+    .site.primary{width:100%;min-height:44px;font-size:14px;background:#e8efff;border-color:#b9cdf5;margin-bottom:8px}
+    .site-bar{display:flex;align-items:center;gap:8px;min-width:0}
+    .site-label{flex:none;font-size:12px;color:#7a879e}
+    .site-strip{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+    .site.chip{flex:none;min-height:34px;padding:4px 10px;font:600 12px system-ui;border-radius:999px;background:transparent;border-color:#dbe4f3}
+    .site.chip.current{background:#eef3ff;border-color:#b9cdf5;color:#28406d}
     .section{border-top:1px dashed #e2e9f6;padding-top:8px;margin-top:8px}
     .section:first-child{border-top:0;padding-top:0;margin-top:0}
     .source-head{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#4a6bd8;font-weight:700;margin-bottom:4px}
@@ -502,57 +505,55 @@
     const blocks = [];
     const sites = orderedSites;
     let preferred = null;
+    const word = result.word || shown;
+
+    // Definitions first: the answer is what the reader wants, not a row of links.
+    if (result.status === 'ok') {
+      const group = el('div', 'def-group');
+      entryLines(entry).slice(0, 8).forEach((line, index) => {
+        const row = el('div', 'def-row');
+        row.append(el('span', 'def-index', `${index + 1}`), el('span', 'def-text', line));
+        group.append(row);
+      });
+      blocks.push(group);
+      source.textContent = '离线词典 · ECDICT';
+    } else {
+      const empty = el('div', 'empty');
+      empty.textContent = result.status === 'miss'
+        ? 'ECDICT 未收录这个词，下面可以直接到在线词典查。'
+        : (result.message || '离线词典暂时不可用');
+      blocks.push(empty);
+      source.textContent = result.status === 'miss' ? '离线未收录' : '离线不可用';
+    }
+
     if (Sites && settings.mode !== 'offline' && sites.length) {
       preferred = sites.find(site => site.id === (state.siteOverride || settings.defaultSite)) || sites[0];
       const online = el('div', 'online-block');
-      const head = el('div', 'block-title');
-      head.textContent = `在线词典 · 默认「${(sites.find(site => site.id === settings.defaultSite) || preferred).label}」`;
-      online.append(head);
-      const primary = el('button', 'site primary', `在 ${preferred.label} 查「${result.word || shown}」`);
-      primary.type = 'button';
-      primary.addEventListener('click', () => openSite(preferred.id, result.word || shown));
-      online.append(primary);
-      if (sites.length > 1) {
-        const cycle = el('button', 'cycle', '换一个词典');
-        cycle.type = 'button';
-        cycle.addEventListener('click', () => {
-          const index = sites.findIndex(site => site.id === preferred.id);
-          state.siteOverride = sites[(index + 1) % sites.length].id;
-          if (state.lastRender) renderEntry(state.lastRender.result, state.lastRender.display, state.lastRender.options);
-        });
-        const details = el('details', 'others');
-        const summary = document.createElement('summary');
-        summary.textContent = `其他词典（${sites.length - 1}）`;
-        const row = el('div', 'site-row');
-        for (const site of sites) {
-          if (site.id === preferred.id) continue;
-          const button = el('button', 'site', site.label);
-          button.type = 'button';
-          button.title = site.note || '';
-          button.addEventListener('click', () => openSite(site.id, result.word || shown));
-          row.append(button);
-        }
-        details.append(summary, row);
-        online.append(cycle, details);
+      // When the offline dictionary has nothing, make the default site the main action.
+      if (result.status !== 'ok') {
+        const primary = el('button', 'site primary', `在 ${preferred.label} 查「${word}」`);
+        primary.type = 'button';
+        primary.addEventListener('click', () => openSite(preferred.id, word));
+        online.append(primary);
       }
+      const bar = el('div', 'site-bar');
+      const label = el('span', 'site-label', result.status === 'ok' ? '查更多' : '换一个');
+      bar.append(label);
+      const strip = el('div', 'site-strip');
+      for (const site of sites) {
+        const chip = el('button', 'site chip', site.label);
+        chip.type = 'button';
+        chip.title = site.note || '';
+        if (site.id === preferred.id) chip.classList.add('current');
+        chip.addEventListener('click', () => openSite(site.id, word));
+        strip.append(chip);
+      }
+      bar.append(strip);
+      online.append(bar);
       blocks.push(online);
-      source.textContent = `在线词典 · ${preferred.label}`;
     } else if (settings.mode === 'offline') {
-      source.textContent = '仅离线模式';
+      source.textContent = `${source.textContent} · 仅离线`;
     }
-
-    const offline = el('div', 'offline-block');
-    offline.append(el('div', 'block-title', '离线词典 · ECDICT'));
-    if (result.status === 'ok') {
-      const lines = entryLines(entry);
-      lines.slice(0, 8).forEach((line, index) => offline.append(el('div', 'def', `${index + 1}. ${line}`)));
-      if (lines.length > 8) offline.append(el('div', 'empty', `还有 ${lines.length - 8} 条释义`));
-    } else if (result.status === 'miss') {
-      offline.append(el('div', 'empty', 'ECDICT 未收录这个词；可用上面的在线词典查询。'));
-    } else {
-      offline.append(el('div', 'empty', result.message || '离线词典暂时不可用'));
-    }
-    blocks.push(offline);
     definition.replaceChildren(...blocks);
 
     const hints = [];

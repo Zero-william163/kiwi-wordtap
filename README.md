@@ -2,9 +2,9 @@
 
 ## 直接下载
 
-- 主包（Manifest V3）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-3.1.0.zip>
-- Kiwi 兼容包（Manifest V2）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-3.1.0-mv2.zip>
-- 自查包（排查“点了没反应”）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-3.1.0-diag-mv2.zip>
+- 主包（Manifest V3）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-3.2.0.zip>
+- Kiwi 兼容包（Manifest V2）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-3.2.0-mv2.zip>
+- 自查包（排查“点了没反应”）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-3.2.0-diag-mv2.zip>
 
 SHA-256 见 [dist/SHA256SUMS.txt](dist/SHA256SUMS.txt)。
 
@@ -73,6 +73,12 @@ SHA-256 见 [dist/SHA256SUMS.txt](dist/SHA256SUMS.txt)。
 - 本扩展只读指针事件（capture + passive），不 `preventDefault` / `stopPropagation`，不捕获指针、不清除选区、不改写正文，可与 Bypass Paywalls、广告拦截、字幕翻译共存。
 - 唯一会互相干扰的情况：别的扩展在正文上盖了**固定定位且自身含文字**的浮层，点击命中该层。自查包会点名是哪个元素。
 - 不要同时保留两份「点词」，后注入的那份会因为弹窗元素已存在而退出。
+
+## 3.2.0：释义优先的版面
+
+- 弹窗改为**释义优先**：中文释义在最上面，编号列表更易读；词典入口收成一行可横滑的小标签（默认词典高亮）。
+- 离线有释义时不再显示“去某网站查”的大按钮；只有离线未收录时才把默认词典做成主按钮。
+- 其他 UI 文案与间距同步收紧（去掉了重复的“在线词典 · 默认…”标题行）。
 
 ## 3.1.0：默认词典 + 单词级备用
 
