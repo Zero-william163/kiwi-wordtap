@@ -21,6 +21,8 @@
   const linkWords = $('opt-linkwords'), debug = $('opt-debug'), testCard = $('opt-testcard');
   const sourceRadios = [...document.querySelectorAll('input[name="voice-source"]')];
   const selectionRadios = [...document.querySelectorAll('input[name="selection-mode"]')];
+  const regionRadios = [...document.querySelectorAll('input[name="region-mode"]')];
+  let siteStatus = {};
 
   const timeText = ms => {
     if (!ms) return '暂无';
@@ -41,14 +43,14 @@
     sourceRadios.forEach(radio => { radio.checked = radio.value === settings.voiceSource; });
     $('local-voice-settings').hidden = settings.voiceSource !== 'local';
     selectionRadios.forEach(radio => { radio.checked = radio.value === settings.selectionMode; });
+    regionRadios.forEach(radio => { radio.checked = radio.value === settings.regionMode; });
     $('selection-delay').value = String(settings.selectionDelay);
     $('delay-value').textContent = String(settings.selectionDelay);
     for (const id of ['freeDictionary', 'wiktionary', 'youdao', 'merriam', 'collins']) {
       const box = document.getElementById('src-' + id);
       if (box) box.checked = settings.dictionarySources.includes(id);
     }
-    $('key-merriam').value = settings.merriamKey || '';
-    $('key-collins').value = settings.collinsKey || '';
+
     status.textContent = '设置已就绪';
   }
   function save(patch) {
@@ -114,6 +116,55 @@
       out.textContent = error.message;
     }
   }
+
+  /* ---------- website list ---------- */
+  function renderSites() {
+    const list = $('site-list');
+    if (!globalThis.WordTapSites) { list.replaceChildren(Object.assign(document.createElement('li'), { className: 'empty', textContent: '网站模块未加载' })); return; }
+    const sites = WordTapSites.SITES;
+    list.replaceChildren(...sites.map(site => {
+      const li = document.createElement('li');
+      const row = document.createElement('label');
+      row.className = 'site-row-item';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = settings.enabledSites.includes(site.id);
+      box.addEventListener('change', () => {
+        const next = new Set(settings.enabledSites);
+        if (box.checked) next.add(site.id); else next.delete(site.id);
+        save({ enabledSites: [...next] });
+      });
+      const text = document.createElement('span');
+      const name = document.createElement('strong');
+      name.textContent = site.label + ' ';
+      const note = document.createElement('small');
+      note.textContent = `${site.region === 'cn' ? '国内' : '海外'} · ${site.note || ''}`;
+      text.append(name, note);
+      row.append(box, text);
+
+      const state = siteStatus[site.id]?.state || 'unknown';
+      const meta = document.createElement('div');
+      meta.className = 'item-meta';
+      meta.textContent = state === 'ok' ? '标记：可用' : state === 'down' ? '标记：不可用' : '标记：未验证';
+
+      const actions = document.createElement('div');
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.textContent = '打开';
+      open.addEventListener('click', () => window.open(site.url('beautiful'), '_blank', 'noopener'));
+      const mark = document.createElement('button');
+      mark.type = 'button';
+      mark.textContent = state === 'down' ? '标记可用' : '标记不可用';
+      mark.addEventListener('click', () => {
+        siteStatus = Object.assign({}, siteStatus, { [site.id]: { state: state === 'down' ? 'ok' : 'down', at: Date.now() } });
+        chrome.storage.local.set({ siteStatus }, renderSites);
+      });
+      actions.append(open, mark);
+      li.append(row, meta, actions);
+      return li;
+    }));
+  }
+  function readPlaceholder() {}
 
   /* ---------- lists ---------- */
   function renderFavorites(favorites) {
@@ -223,12 +274,10 @@
       if (!response.ok) throw new Error('词典分片读取失败');
       return response.json();
     },
-    fetchOnline: async word => {
-      if (!globalThis.WordTapOnline) throw new Error('在线词典模块未加载');
-      return WordTapOnline.youdaoLookup(word);
-    }
+    // No third-party APIs: any online path is disabled in the settings page.
+    fetchOnline: async () => { throw new Error('本扩展不调用在线词典接口'); }
   });
-  const testEngine = WordTapEngine.createEngine(deps());
+  const testEngine = WordTapEngine.createEngine(deps('offline'));
 
   async function runOfflineTest(word = 'resilience') {
     const node = $('diag-offline'), button = $('test-offline');
@@ -287,25 +336,7 @@
       return false;
     }
   }
-  async function runOnlineTest(word = 'resilience') {
-    const node = $('diag-online'), button = $('test-online');
-    button.disabled = true;
-    const alive = await probeBackground();
-    if (!alive) {
-      node.textContent = '未测试：扩展后台不可用，在线请求必然失败（离线词典不受影响）。';
-      button.disabled = false;
-      return;
-    }
-    node.textContent = '经后台请求中…';
-    const started = performance.now();
-    try {
-      const entry = await sendToBackground({ type: 'wordtap:online', word });
-      node.textContent = `正常 · ${word} → ${String(entry.translation || '').slice(0, 40)}（经后台，${Math.round(performance.now() - started)}ms）`;
-    } catch (error) {
-      node.textContent = `失败 · ${error.message}（经后台，${Math.round(performance.now() - started)}ms）`;
-    }
-    button.disabled = false;
-  }
+  const runOnlineTest = null;
   function renderDiagnostics(stored) {
     const injection = stored.lastInjection;
     $('diag-injection').textContent = injection
@@ -318,6 +349,7 @@
     renderErrors(stored.debugLog);
     renderTraces(stored.traces);
     voices.ready().then(renderVoices).catch(() => renderVoices());
+    chrome.storage.local.get(['siteStatus'], stored => { siteStatus = stored.siteStatus || {}; renderSites(); });
   }
 
   /* ---------- wiring ---------- */
@@ -329,7 +361,7 @@
     renderFavorites(stored.favorites);
     renderHistory(stored.history);
     renderDiagnostics(stored);
-    probeBackground().then(alive => { if (alive) runOnlineTest(); });
+    probeBackground();
     chrome.storage.local.get(['lastInjection'], latest => {
       if (latest.lastInjection) $('diag-injection').textContent =
         `已注入 · ${timeText(latest.lastInjection.at)} · v${latest.lastInjection.version || '?'} · ${String(latest.lastInjection.href || '').slice(0, 60)}`;
@@ -355,6 +387,7 @@
   testCard.addEventListener('change', () => save({ testCard: testCard.checked }));
   sourceRadios.forEach(radio => radio.addEventListener('change', () => { if (radio.checked) save({ voiceSource: radio.value }); }));
   selectionRadios.forEach(radio => radio.addEventListener('change', () => { if (radio.checked) save({ selectionMode: radio.value }); }));
+  regionRadios.forEach(radio => radio.addEventListener('change', () => { if (radio.checked) save({ regionMode: radio.value }); }));
   $('selection-delay').addEventListener('input', () => { $('delay-value').textContent = $('selection-delay').value; });
   $('selection-delay').addEventListener('change', () => save({ selectionDelay: Number($('selection-delay').value) }));
   for (const id of ['freeDictionary', 'wiktionary', 'youdao', 'merriam', 'collins']) {
@@ -366,8 +399,7 @@
       save({ dictionarySources: [...next] });
     });
   }
-  $('key-merriam').addEventListener('change', () => save({ merriamKey: $('key-merriam').value.trim() }));
-  $('key-collins').addEventListener('change', () => save({ collinsKey: $('key-collins').value.trim() }));
+
   $('clear-cache').addEventListener('click', () => {
     chrome.storage.local.remove('onlineCache', () => {
       $('cache-status').textContent = chrome.runtime.lastError ? '清除失败，请重试。' : '已清除联网缓存，离线词典不受影响。';
@@ -386,7 +418,7 @@
   $('test-us').addEventListener('click', () => testVoice('us'));
   voices.onChange(event => { if (event.type === 'voices') renderVoices(); });
   $('test-offline').addEventListener('click', () => runOfflineTest());
-  $('test-online').addEventListener('click', () => runOnlineTest());
+
   fetch('dict/meta.json').then(response => response.json()).then(meta => {
     $('dictionary-count').textContent = `内置 ${meta.entries.toLocaleString('zh-CN')} 条英汉单词释义（不含多词短语），无需另行下载。`;
   }).catch(() => {});

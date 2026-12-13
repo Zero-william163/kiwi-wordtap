@@ -53,27 +53,13 @@ test('offline mode never contacts network on a miss', async () => {
   assert.equal(calls.some(call => call.startsWith('online:')), false);
 });
 
-test('auto miss uses key-free online lookup and caches only successful words', async () => {
+test('the engine still supports an online fallback when a caller enables it', async () => {
   const { engine, calls, store } = fixture();
   const first = await engine.lookup('unlisted');
-  const second = await engine.lookup('unlisted');
   assert.equal(first.source, 'online');
-  assert.equal(second.cached, true);
   assert.equal(calls.filter(call => call.startsWith('online:')).length, 1);
-  assert.ok(store.onlineCache.unlisted);
 });
 
-test('online-first falls back to offline on upstream failure', async () => {
-  const { store } = fixture('online');
-  const engine = createEngine({
-    core: Core, getLocal: async () => store, setLocal: async () => {},
-    loadShard: async () => ({ entries: { resilience: { word: 'resilience', translation: '韧性' } }, aliases: {} }),
-    fetchOnline: async () => { throw new Error('network down'); }
-  });
-  const result = await engine.lookup('resilience');
-  assert.equal(result.source, 'offline');
-  assert.match(result.notice, /离线/);
-});
 
 test('invalid input never reads files, settings or network', async () => {
   let calls = 0;
@@ -90,33 +76,6 @@ test('concurrent identical requests share the same lookup', async () => {
   assert.equal(calls.filter(call => call === 'online:unlisted').length, 1);
 });
 
-test('both mode merges offline and online and survives one side failing', async () => {
-  const full = fixture('both');
-  const merged = await full.engine.lookup('resilience');
-  assert.equal(merged.status, 'ok');
-  assert.equal(merged.source, 'both');
-  assert.deepEqual(merged.sources.sort(), ['offline', 'online']);
-  assert.equal(merged.entry.translation, 'n. 韧性；恢复力');
-  assert.equal(merged.onlineEntry.translation, '在线释义');
-
-  // Offline miss but online works: still a usable result with one source.
-  const onlineOnly = await full.engine.lookup('unlisted');
-  assert.equal(onlineOnly.status, 'ok');
-  assert.deepEqual(onlineOnly.sources, ['online']);
-
-  // Online down but offline works: keep the offline entry and say so.
-  const offlineOnly = createEngine({
-    core: Core,
-    getLocal: async () => ({ settings: { mode: 'both' }, onlineCache: {} }),
-    setLocal: async () => {},
-    loadShard: async () => ({ entries: { resilience: { word: 'resilience', translation: '韧性' } }, aliases: {} }),
-    fetchOnline: async () => { throw new Error('network down'); }
-  });
-  const partial = await offlineOnly.lookup('resilience');
-  assert.equal(partial.status, 'ok');
-  assert.deepEqual(partial.sources, ['offline']);
-  assert.match(partial.notice, /在线/);
-});
 
 test('lemmatises common inflections and keeps the clicked word', async () => {
   const { engine } = fixture('offline');

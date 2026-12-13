@@ -36,8 +36,8 @@ test('a stationary short tap looks up; swipe, long press, cancel and pinch do no
 test('settings only choose dictionary strategy; there is no extra enable switch', () => {
   assert.equal(Core.cleanSettings({ mode: 'invalid', enabled: false }).mode, 'auto');
   assert.equal(Core.cleanSettings({ mode: 'offline' }).mode, 'offline');
-  const both = Core.cleanSettings({ mode: 'both', debug: true, linkWords: true });
-  assert.equal(both.mode, 'both');
+  const both = Core.cleanSettings({ mode: 'offline', debug: true, linkWords: true });
+  assert.equal(both.mode, 'offline');
   assert.equal(both.debug, true);
   assert.equal(both.linkWords, true);
   const selection = Core.cleanSettings({ selectionMode: 'manual', selectionDelay: 9999, translateSelection: false, targetLang: 'zh-TW' });
@@ -46,8 +46,11 @@ test('settings only choose dictionary strategy; there is no extra enable switch'
   assert.equal(selection.translateSelection, false);
   assert.equal(selection.targetLang, 'zh-TW');
   const defaults = Core.cleanSettings({});
-  assert.deepEqual(defaults.dictionarySources, ['freeDictionary', 'wiktionary', 'youdao', 'merriam', 'collins']);
-  assert.deepEqual(Core.cleanSettings({ dictionarySources: ['youdao', 'bogus'] }).dictionarySources, ['youdao']);
+  assert.equal(defaults.regionMode, 'auto');
+  assert.ok(defaults.enabledSites.includes('youdao'));
+  assert.ok(defaults.enabledSites.includes('cambridge'));
+  assert.deepEqual(Core.cleanSettings({ enabledSites: ['youdao', 'bogus'] }).enabledSites, ['youdao']);
+  assert.equal(Core.cleanSettings({ regionMode: 'mars' }).regionMode, 'auto');
 });
 
 test('positions the compact popup inside a small phone viewport', () => {

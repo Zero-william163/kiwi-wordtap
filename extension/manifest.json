@@ -1,17 +1,10 @@
 {
   "manifest_version": 3,
   "name": "点词 · 英汉阅读助手",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "轻点英文单词弹出中文释义，滑动阅读不误触。附带离线英汉词典，可免 API Key 联网查词。",
   "permissions": [
     "storage"
-  ],
-  "host_permissions": [
-    "https://dict.youdao.com/*",
-    "https://api.dictionaryapi.dev/*",
-    "https://en.wiktionary.org/*",
-    "https://dictionaryapi.com/*",
-    "https://api.mymemory.translated.net/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -43,7 +36,8 @@
         "engine.js",
         "voice-manager.js",
         "audio-provider.js",
-        "dictionary-manager.js",
+        "dictionary-sites.js",
+        "site-manager.js",
         "selection.js",
         "content.js"
       ],
@@ -63,6 +57,6 @@
     }
   ],
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' https://dict.youdao.com https://api.dictionaryapi.dev https://en.wiktionary.org https://dictionaryapi.com https://api.mymemory.translated.net"
+    "extension_pages": "script-src 'self'; object-src 'self'"
   }
 }
