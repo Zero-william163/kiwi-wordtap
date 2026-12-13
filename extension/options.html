@@ -3,11 +3,9 @@
 <body><main><header><img src="icons/icon48.png" width="40" height="40" alt=""><div><h1>点词</h1><p>轻点一个词，继续读下去。</p></div></header>
 
 <section><h2>查词方式</h2><p class="hint">立即保存，不需要账号或 API Key。</p>
-<label class="mode"><input type="radio" name="mode" value="auto"><span><strong>离线优先</strong><small>先查内置词典，未收录时才联网。推荐。</small></span></label>
-<label class="mode"><input type="radio" name="mode" value="offline"><span><strong>纯离线</strong><small>不向在线服务发送任何单词。</small></span></label>
-<label class="mode"><input type="radio" name="mode" value="online"><span><strong>在线优先</strong><small>先问有道词典，联网失败再回退离线。</small></span></label>
-<label class="mode"><input type="radio" name="mode" value="both"><span><strong>双词典</strong><small>同时查离线与在线，在一个窗口里显示两份结果。</small></span></label>
-<p id="save-status" role="status" aria-live="polite">正在读取设置…</p></section>
+<label class="mode"><input type="radio" name="mode" value="auto"><span><strong>在线优先（默认）</strong><small>先查你选的默认词典（默认有道），它失败或没收录时才用 ECDICT，并在来源行标注“备用”。</small></span></label>
+<label class="mode"><input type="radio" name="mode" value="offline"><span><strong>仅离线</strong><small>完全不联网，只用内置 ECDICT。</small></span></label>
+</section>
 
 <section><h2>交互</h2>
 <label class="toggle"><input type="checkbox" id="opt-linkwords"><span><strong>允许查询链接里的文字</strong><small>默认关闭：单词本身是链接时优先保留跳转。打开后链接中的词也可以点。</small></span></label>
