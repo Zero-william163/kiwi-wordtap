@@ -106,7 +106,7 @@
       try { return await offline(word); }
       catch (_) { return { error: '离线词典读取失败，请重新加载扩展' }; }
     }
-    async function run(word, mode, stored, forceOnline, forceOffline) {
+    async function run(word, mode, stored, forceOnline) {
       const wantOffline = mode !== 'online' || !forceOnline;
       const wantOnline = mode === 'online' || mode === 'both' || forceOnline ||
         (mode === 'auto' && !forceOnline);
@@ -141,9 +141,9 @@
       if (mode !== 'online' && local && !forceOnline) {
         return { status: 'ok', word, mode, source: 'offline', ...local };
       }
-      if (mode === 'offline' || forceOffline) {
+      if (mode === 'offline') {
         return { status: localError ? 'error' : 'miss', word, mode,
-          message: localError || '离线词典未收录这个词。' };
+          message: localError || '离线词典未收录这个词。可在扩展设置中选择「离线优先」。' };
       }
       try {
         const result = await online(word, stored);
@@ -167,9 +167,8 @@
       catch (_) { return { status: 'error', word, message: '无法读取扩展设置，请重新加载扩展并刷新文章。' }; }
       const mode = core.cleanSettings(stored.settings).mode;
       const forceOnline = options.online === true && mode !== 'offline';
-      const forceOffline = options.offline === true || mode === 'offline';
-      const key = `${mode}:${forceOnline}:${forceOffline}:${word}`;
-      if (!pending.has(key)) pending.set(key, run(word, mode, stored, forceOnline, forceOffline));
+      const key = `${mode}:${forceOnline}:${word}`;
+      if (!pending.has(key)) pending.set(key, run(word, mode, stored, forceOnline));
       const promise = pending.get(key);
       try { return await promise; } finally { if (pending.get(key) === promise) pending.delete(key); }
     }

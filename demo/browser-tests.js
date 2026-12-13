@@ -166,26 +166,21 @@
       assert(viaBackground.length === 0, `离线查词仍然依赖后台：${viaBackground.map(message => message.type).join(',')}`);
       await close();
     }],
-    ['在线优先：弹窗给出词典网站入口且不发起任何网络请求', async () => {
+    ['在线词典不可用时必须给出明确错误，不能静默', async () => {
+      // The demo page has no extension background, and dict.youdao.com sends no CORS
+      // headers, so the online request cannot succeed here. That is exactly the case
+      // the product must report instead of doing nothing.
       state.setMode('auto');
-      const target = document.getElementById('investment-word');
-      await prepare(target);
-      const before = state.online.length;
-      await tap(target);
-      await waitText('在线词典');
-      const buttons = [...state.shadow.querySelectorAll('.site')];
-      assert(buttons.length >= 4, `网站入口太少：${buttons.length}`);
-      assert(buttons.some(button => button.textContent.includes('有道')), '缺少国内词典入口');
-      assert(buttons.some(button => button.textContent.includes('Cambridge')), '缺少海外词典入口');
-      assert(state.shadow.textContent.includes('ECDICT'), '缺少离线词典区块');
-      const opened = [];
-      const originalOpen = window.open;
-      window.open = url => { opened.push(String(url)); return null; };
-      buttons[0].click();
-      window.open = originalOpen;
-      assert(opened.length === 1 && /^https:\/\//.test(opened[0]), '点击网站按钮没有打开网页');
-      assert(state.online.length === before, '打开网站入口不应触发任何程序化请求');
+      const result = await state.engine.lookup('fintech');
       state.setMode('offline');
+      assert(result.status === 'ok' || result.status === 'error', `意外状态：${result.status}`);
+      if (result.status === 'error') {
+        assert(typeof result.message === 'string' && result.message.length > 4, '失败时没有给出可读原因');
+        assert(!/CORS/i.test(result.message), '不能把后台故障写成 CORS');
+        assert(/后台|未启动|重试/.test(result.message), `错误信息没有指向后台：${result.message}`);
+      } else {
+        assert(result.source === 'online' || result.source === 'both', '在线结果来源不正确');
+      }
     }],
     ['指针序列丢失（pointerup 没到达）后仍能点词', async () => {
       const target = document.getElementById('investment-word');

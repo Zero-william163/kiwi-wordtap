@@ -220,41 +220,27 @@
         .catch(error => { throw classifyBackgroundError(error.message, word); });
     }
   }) : null;
-  /* No third-party data APIs: online dictionaries are ordinary public web pages.
-     The popup opens them in a new tab; ECDICT stays the only programmatic source. */
-  const Sites = globalThis.WordTapSites;
-  const siteManager = globalThis.WordTapSiteManager?.createSiteManager
-    ? globalThis.WordTapSiteManager.createSiteManager({ getLocal: storageGet, setLocal: storageSet, sites: Sites })
-    : null;
-  let orderedSites = Sites ? Sites.orderSites({ regionMode: 'auto' }) : [];
-
-  function refreshSites() {
-    if (!Sites) return;
-    if (!siteManager) {
-      orderedSites = Sites.orderSites({ regionMode: settings.regionMode, enabled: settings.enabledSites });
-      return;
-    }
-    siteManager.ordered(settings.regionMode, settings.enabledSites)
-      .then(sites => { orderedSites = sites; })
-      .catch(() => { orderedSites = Sites.orderSites({ regionMode: settings.regionMode, enabled: settings.enabledSites }); });
-  }
-  function openSite(siteId, word) {
-    const site = Sites?.byId(siteId);
-    if (!site || !word) return;
-    const url = site.url(word);
-    try { window.open(url, '_blank', 'noopener'); } catch (_) {}
-    if (siteManager) siteManager.recordOpen(siteId).catch(() => {});
-    if (trace) step('打开词典网站', true, `${site.label} ${url}`);
-    log('info', 'dictionary site opened', { site: siteId, url });
-  }
-  function openTranslateSite(siteId, text) {
-    const site = Sites?.translateById(siteId);
-    if (!site) return;
-    try { window.open(site.url(text), '_blank', 'noopener'); } catch (_) {}
-    log('info', 'translation site opened', { site: siteId, chars: String(text || '').length });
-  }
-  refreshSites();
+  const manager = globalThis.WordTapManager?.createDictionaryManager ? globalThis.WordTapManager.createDictionaryManager({
+    offlineLookup: word => (engine ? engine.lookup(word, { online: false }) : Promise.resolve({ status: 'error' })),
+    onlineLookup: async word => {
+      try {
+        const response = await askBackground({ type: 'wordtap:dict', word }, 12000);
+        return response.results || [];
+      } catch (error) {
+        return [{ id: 'online', label: '在线词典', status: 'error', message: classifyBackgroundError(error.message, word).message, groups: [] }];
+      }
+    },
+    getSettings: () => ({ offlineOnly: settings.mode === 'offline', mode: settings.mode })
+  }) : null;
   log('info', engine ? 'dictionary manager initialized' : 'dictionary manager unavailable');
+
+  async function requestLookup(word, online) {
+    if (engine) {
+      const result = await engine.lookup(word, { online });
+      if (result.status !== 'error' || !/离线词典读取失败/.test(result.message || '')) return result;
+    }
+    return askBackground({ type: 'wordtap:lookup', word, online }, 9000);
+  }
 
   /* ---------- popup ---------- */
   function blocked(allowLinks = false) {
@@ -288,17 +274,6 @@
     .tabs{display:flex;gap:6px;overflow-x:auto;margin:4px 0 8px;padding-bottom:2px;scrollbar-width:none}
     .tabs button{flex:none;border:1px solid #d6e0f2;background:transparent;color:#4a6bd8;border-radius:999px;padding:5px 10px;font:600 12px system-ui;cursor:pointer}
     .tabs button[aria-selected="true"]{background:#e8efff;border-color:#b9cdf5}
-    .def-group{display:flex;flex-direction:column;gap:4px}
-    .def-row{display:flex;gap:8px;align-items:baseline}
-    .def-index{flex:none;min-width:18px;height:18px;border-radius:50%;background:#eef3ff;color:#4a6bd8;font:700 11px system-ui;line-height:18px;text-align:center}
-    .def-text{font-size:15px;line-height:1.5;overflow-wrap:anywhere}
-    .online-block{margin-top:10px;border-top:1px dashed #e2e9f6;padding-top:10px}
-    .site.primary{width:100%;min-height:44px;font-size:14px;background:#e8efff;border-color:#b9cdf5;margin-bottom:8px}
-    .site-bar{display:flex;align-items:center;gap:8px;min-width:0}
-    .site-label{flex:none;font-size:12px;color:#7a879e}
-    .site-strip{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
-    .site.chip{flex:none;min-height:34px;padding:4px 10px;font:600 12px system-ui;border-radius:999px;background:transparent;border-color:#dbe4f3}
-    .site.chip.current{background:#eef3ff;border-color:#b9cdf5;color:#28406d}
     .section{border-top:1px dashed #e2e9f6;padding-top:8px;margin-top:8px}
     .section:first-child{border-top:0;padding-top:0;margin-top:0}
     .source-head{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#4a6bd8;font-weight:700;margin-bottom:4px}
@@ -480,114 +455,110 @@
     definition.replaceChildren(...lines);
     notice.textContent = '能看到这张卡片，说明点击识别、脚本注入和弹窗渲染都正常。';
   }
-  const state = { entry: null, siteOverride: '', lastRender: null };
-  function entryLines(entry) {
-    if (!entry || typeof entry.translation !== 'string') return [];
-    return entry.translation.split('\n').map(line => line.trim()).filter(Boolean);
-  }
+  const state = { entry: null };
   function firstDefinitionText(result) {
-    const lines = entryLines(result && result.entry);
-    return lines.length ? lines[0].slice(0, 300) : '';
+    for (const source of result.sources || []) {
+      for (const group of source.groups || []) {
+        const item = (group.definitions || [])[0];
+        if (item && item.definition) return String(item.definition).slice(0, 300);
+      }
+    }
+    return '';
   }
-  /* Online-first presentation: dictionary website buttons first, then the offline
-     ECDICT entry. Nothing here claims an online definition was fetched. */
-  function renderEntry(result, display, options) {
-    state.lastRender = { result, display, options };
+  function sourceStateText(source) {
+    if (source.status === 'ok') return `${(source.groups || []).length} 组释义`;
+    if (source.status === 'skipped') return '未配置';
+    if (source.status === 'miss') return '未收录';
+    return '请求失败';
+  }
+  function renderSections(result, activeId) {
+    const nodes = [];
+    for (const source of result.sources || []) {
+      if (activeId !== 'all' && source.id !== activeId) continue;
+      const section = el('section', 'section');
+      const head = el('div', 'source-head');
+      head.append(el('span', '', source.label));
+      head.append(el('span', 'state', sourceStateText(source)));
+      section.append(head);
+      if (source.status === 'ok') {
+        for (const group of (source.groups || []).slice(0, 4)) {
+          if (group.partOfSpeech) section.append(el('div', 'pos', group.partOfSpeech));
+          (group.definitions || []).slice(0, 6).forEach((item, index) => {
+            section.append(el('div', 'def', `${index + 1}. ${item.definition}`));
+            if (item.example) section.append(el('div', 'ex', item.example));
+          });
+        }
+      } else {
+        section.append(el('div', 'empty', source.message || '没有结果'));
+      }
+      nodes.push(section);
+    }
+    if (!nodes.length) nodes.push(el('div', 'empty', '这个来源还没有结果'));
+    definition.replaceChildren(...nodes);
+  }
+  let lastManagerResult = null;
+  function renderTabs(result) {
+    const available = (result.sources || []).filter(source => source.status === 'ok' || source.status === 'error' || source.status === 'miss' || source.status === 'skipped');
+    if (!available.length) { tabs.hidden = true; tabs.replaceChildren(); return; }
+    const entries = [{ id: 'all', label: '全部' }].concat(available.map(source => ({ id: source.id, label: source.label })));
+    tabs.hidden = false;
+    tabs.replaceChildren(...entries.map((entry, index) => {
+      const button = el('button', '', entry.label);
+      button.type = 'button';
+      button.setAttribute('role', 'tab');
+      button.setAttribute('aria-selected', index === 0 ? 'true' : 'false');
+      button.addEventListener('click', () => {
+        [...tabs.querySelectorAll('button')].forEach(node => node.setAttribute('aria-selected', node === button ? 'true' : 'false'));
+        if (lastManagerResult) renderSections(lastManagerResult, entry.id);
+      });
+      return button;
+    }));
+  }
+  function renderManager(result, display, options) {
+    // Defensive: a legacy single-source result still renders instead of throwing.
+    if (!result.sources && result.entry) {
+      result = { word: result.word, matched: result.matched || result.word, status: 'ok',
+        phonetics: { generic: result.entry.phonetic || '', uk: '', us: '' }, audio: {},
+        sources: [{ id: 'ecdict', label: 'ECDICT', status: 'ok',
+          groups: [{ partOfSpeech: '', definitions: String(result.entry.translation || '').split('\n').map(line => ({ definition: line, example: '' })) }] }] };
+    }
+    lastManagerResult = result;
     const shown = display || result.word || '';
-    const entry = result.entry || {};
     const matched = result.matched && result.matched !== result.word ? result.matched : '';
     wordNode.textContent = matched ? `${shown} → ${matched}` : shown;
-    const uk = entry.ukPhonetic || '', us = entry.usPhonetic || '', generic = entry.phonetic || '';
+    const uk = result.phonetics?.uk || '', us = result.phonetics?.us || '', generic = result.phonetics?.generic || '';
     phonetic.textContent = (uk || us)
       ? [uk ? `英 /${uk}/` : '', us ? `美 /${us}/` : ''].filter(Boolean).join('　')
       : (generic ? `/${generic}/（通用音标）` : '');
-
-    const blocks = [];
-    const sites = orderedSites;
-    let preferred = null;
-    const word = result.word || shown;
-
-    // Definitions first: the answer is what the reader wants, not a row of links.
-    if (result.status === 'ok') {
-      const group = el('div', 'def-group');
-      entryLines(entry).slice(0, 8).forEach((line, index) => {
-        const row = el('div', 'def-row');
-        row.append(el('span', 'def-index', `${index + 1}`), el('span', 'def-text', line));
-        group.append(row);
-      });
-      blocks.push(group);
-      source.textContent = '离线词典 · ECDICT';
-    } else {
-      const empty = el('div', 'empty');
-      empty.textContent = result.status === 'miss'
-        ? 'ECDICT 未收录这个词，下面可以直接到在线词典查。'
-        : (result.message || '离线词典暂时不可用');
-      blocks.push(empty);
-      source.textContent = result.status === 'miss' ? '离线未收录' : '离线不可用';
-    }
-
-    if (Sites && settings.mode !== 'offline' && sites.length) {
-      preferred = sites.find(site => site.id === (state.siteOverride || settings.defaultSite)) || sites[0];
-      const online = el('div', 'online-block');
-      // When the offline dictionary has nothing, make the default site the main action.
-      if (result.status !== 'ok') {
-        const primary = el('button', 'site primary', `在 ${preferred.label} 查「${word}」`);
-        primary.type = 'button';
-        primary.addEventListener('click', () => openSite(preferred.id, word));
-        online.append(primary);
-      }
-      const bar = el('div', 'site-bar');
-      const label = el('span', 'site-label', result.status === 'ok' ? '查更多' : '换一个');
-      bar.append(label);
-      const strip = el('div', 'site-strip');
-      for (const site of sites) {
-        const chip = el('button', 'site chip', site.label);
-        chip.type = 'button';
-        chip.title = site.note || '';
-        if (site.id === preferred.id) chip.classList.add('current');
-        chip.addEventListener('click', () => openSite(site.id, word));
-        strip.append(chip);
-      }
-      bar.append(strip);
-      online.append(bar);
-      blocks.push(online);
-    } else if (settings.mode === 'offline') {
-      source.textContent = `${source.textContent} · 仅离线`;
-    }
-    definition.replaceChildren(...blocks);
-
+    const okSources = (result.sources || []).filter(source => source.status === 'ok' && (source.groups || []).length);
+    source.textContent = okSources.length ? okSources.map(item => item.label).join(' · ') : '未收录';
+    renderTabs(result);
+    renderSections(result, 'all');
     const hints = [];
     if (options.count > 1) hints.push(`选中了 ${options.count} 个词，这里显示第一个词。`);
     if (options.origin === 'link') hints.push('这个词是链接文字：单指点词不影响原链接跳转。');
-    if (options.proper && result.status !== 'ok') {
+    if (options.proper && !okSources.length) {
       hints.push(`「${shown}」首字母大写，可能是人名或专有名词；词典不提供人物资料，也不会编造。`);
     }
-    if (result.status !== 'ok' && preferred) {
-      hints.unshift(`离线词典未收录这个词，已临时改用「${preferred.label}」；下次查词仍使用默认词典。`);
-    }
+    if (!okSources.length) hints.push('各来源都没有释义。可点「重试联网」或稍后再试。');
     hints.push('滑动文章、轻点空白或按 Esc 收起');
     notice.textContent = hints.filter(Boolean).join('\n');
-
-    favoriteButton.textContent = favorites[result.word || shown] ? '已收藏' : '收藏';
-    favoriteButton.disabled = false;
-    onlineButton.hidden = settings.mode === 'offline';
-    onlineButton.textContent = '打开词典';
+    const canOnline = settings.mode !== 'offline';
+    onlineButton.hidden = !canOnline;
+    onlineButton.textContent = '重新查询';
     onlineButton.disabled = false;
+    const key = result.word || shown;
+    favoriteButton.textContent = favorites[key] ? '已收藏' : '收藏';
+    favoriteButton.disabled = !okSources.length;
     state.entry = {
-      word: result.word || shown, phonetic: uk || generic,
-      translation: firstDefinitionText(result) || (result.status === 'miss' ? '（ECDICT 未收录）' : ''),
-      source: 'ECDICT', matched: matched || result.word || shown
+      word: key, phonetic: uk || generic, translation: firstDefinitionText(result),
+      source: okSources.map(item => item.label).join(', '), matched: matched || key
     };
-  }
-  function popupVisible() {
-    return getComputedStyle(host).display !== 'none' && panel.getBoundingClientRect().height > 0;
   }
 
   async function lookup(word, anchor, online = false, options = {}) {
     const request = ++sequence;
     lastLookupAt = Date.now();
-    // A dictionary substitution only lasts for this word; the next lookup uses the default again.
-    state.siteOverride = '';
     if (voiceManager) voiceManager.stop();
     if (audioController) audioController.stop();
     const display = options.raw || word;
@@ -613,21 +584,24 @@
     log('info', online ? 'online lookup started' : 'offline lookup started', word);
     const started = Date.now();
     try {
-      const result = engine
-        ? await engine.lookup(word, { online: false, offline: true })
-        : { status: 'error', word, message: '离线词典未加载' };
+      const result = manager
+        ? await manager.lookup(word, { fresh: options.fresh === true })
+        : await requestLookup(word, online);
       if (request !== sequence) { log('info', 'stale result ignored', word); return; }
-      renderEntry(result, display, options);
+      renderManager(result, display, options);
+      const okLabels = (result.sources || []).filter(source => source.status === 'ok').map(source => source.label);
       if (result.status === 'ok') {
-        log('info', 'offline entry received', { word, ms: Date.now() - started });
-        lowPriority(pushHistory({
-          word, translation: firstDefinitionText(result), source: 'ECDICT',
-          phonetic: (result.entry && result.entry.phonetic) || ''
-        }));
-        if (trace) step('L 弹窗已显示', popupVisible(), { source: 'ECDICT', ms: Date.now() - started });
+        log('info', 'dictionary result received', { word, sources: okLabels, ms: Date.now() - started });
+        const firstDefinition = firstDefinitionText(result);
+        lowPriority(pushHistory({ word, translation: firstDefinition, source: okLabels.join(', '), phonetic: result.phonetics?.generic || '' }));
+        if (trace) step('L 弹窗已显示', popupVisible(), { sources: okLabels.join(','), ms: Date.now() - started });
       } else {
-        if (trace) step('L 弹窗已显示（仅在线入口）', popupVisible(), result.status);
-        log('info', 'no offline entry', { word, status: result.status });
+        onlineButton.hidden = settings.mode === 'offline';
+        onlineButton.textContent = '重试联网';
+        onlineButton.disabled = false;
+        favoriteButton.disabled = true;
+        if (trace) step('L 弹窗已显示（无词条）', popupVisible(), okLabels.join(',') || '无来源');
+        log('info', 'lookup finished without entry', { word, sources: okLabels });
       }
     } catch (error) {
       if (request !== sequence) return;
@@ -891,19 +865,22 @@
   }, { passive: true });
   chrome.storage?.onChanged?.addListener((changes, area) => {
     if (area !== 'local') return;
-    if (changes.settings) {
-      settings = Core.cleanSettings(changes.settings.newValue);
-      refreshSites();
-      hide();
-    }
+    if (changes.settings) { settings = Core.cleanSettings(changes.settings.newValue); hide(); }
     if (changes.favorites) { favorites = changes.favorites.newValue || favorites; if (lastWord) favoriteButton.textContent = favorites[lastWord] ? '已收藏' : '收藏'; }
   });
   closeButton.addEventListener('click', hide);
-  onlineButton.addEventListener('click', () => {
-    if (!lastWord) return;
-    const site = orderedSites[0];
-    if (site) openSite(site.id, lastWord);
-    else notice.textContent = '没有启用的在线词典，请在设置里打开至少一个。';
+  onlineButton.addEventListener('click', async () => {
+    if (!lastWord || !lastAnchor || onlineButton.disabled) return;
+    onlineButton.disabled = true;
+    onlineButton.textContent = '正在联网…';
+    try {
+      await lookup(lastWord, lastAnchor, false, {
+        origin: 'online-button', raw: lastRaw, proper: Core.isProperNoun(lastRaw), fresh: true
+      });
+    } finally {
+      onlineButton.disabled = false;
+      if (onlineButton.textContent === '正在联网…') onlineButton.textContent = '联网补充';
+    }
   });
   favoriteButton.addEventListener('click', () => {
     if (!state.entry) return;
@@ -921,9 +898,20 @@
      card. It never prevents the default behaviour or clears the range. */
   const selectionTranslator = globalThis.WordTapSelection?.createSelectionTranslator ? globalThis.WordTapSelection.createSelectionTranslator({
     document, window,
-    getSettings: () => ({ selectionDelay: settings.selectionDelay }),
-    getTranslateSites: () => (Sites ? Sites.TRANSLATE_SITES : []),
-    openTranslate: (siteId, text) => openTranslateSite(siteId, text),
+    getSettings: () => ({
+      selectionMode: settings.selectionMode,
+      selectionDelay: settings.selectionDelay,
+      translateSelection: settings.translateSelection
+    }),
+    translate: async text => {
+      try {
+        const response = await askBackground({ type: 'wordtap:translate', text, target: settings.targetLang || 'zh-CN' }, 20000);
+        if (!response || response.status === 'error') throw new Error(response?.message || '翻译失败');
+        return { status: 'ok', text: response.text, provider: response.provider };
+      } catch (error) {
+        return { status: 'error', message: classifyBackgroundError(error.message, text.slice(0, 20)).message };
+      }
+    },
     lookupWord: (word, rect) => {
       const anchor = rect || lastAnchor || { left: 8, top: 8, right: 8, bottom: 8 };
       lookup(word, { left: anchor.left, top: anchor.top, right: anchor.right, bottom: anchor.bottom }, false, { origin: 'selection' });

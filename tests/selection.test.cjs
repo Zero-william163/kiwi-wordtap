@@ -7,7 +7,6 @@ test('classifies a single word, a phrase, a sentence and an over-long selection'
   assert.equal(S.classify('beautiful,').kind, 'word', 'trailing punctuation still counts as a word');
   assert.equal(S.classify('a significant improvement').kind, 'phrase');
   assert.equal(S.classify('The development of artificial intelligence is accelerating.').kind, 'sentence');
-  assert.equal(S.classify('word '.repeat(80)).kind, 'paragraph');
   assert.equal(S.classify('').kind, 'empty');
   const long = 'word '.repeat(1200).trim();
   const result = S.classify(long);

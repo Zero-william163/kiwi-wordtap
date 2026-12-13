@@ -2,9 +2,9 @@
 
 ## 直接下载
 
-- 主包（Manifest V3）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-3.2.0.zip>
-- Kiwi 兼容包（Manifest V2）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-3.2.0-mv2.zip>
-- 自查包（排查“点了没反应”）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-3.2.0-diag-mv2.zip>
+- 主包（Manifest V3）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-2.0.0.zip>
+- Kiwi 兼容包（Manifest V2）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-2.0.0-mv2.zip>
+- 自查包（排查“点了没反应”）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-2.0.0-diag-mv2.zip>
 
 SHA-256 见 [dist/SHA256SUMS.txt](dist/SHA256SUMS.txt)。
 
@@ -73,29 +73,6 @@ SHA-256 见 [dist/SHA256SUMS.txt](dist/SHA256SUMS.txt)。
 - 本扩展只读指针事件（capture + passive），不 `preventDefault` / `stopPropagation`，不捕获指针、不清除选区、不改写正文，可与 Bypass Paywalls、广告拦截、字幕翻译共存。
 - 唯一会互相干扰的情况：别的扩展在正文上盖了**固定定位且自身含文字**的浮层，点击命中该层。自查包会点名是哪个元素。
 - 不要同时保留两份「点词」，后注入的那份会因为弹窗元素已存在而退出。
-
-## 3.2.0：释义优先的版面
-
-- 弹窗改为**释义优先**：中文释义在最上面，编号列表更易读；词典入口收成一行可横滑的小标签（默认词典高亮）。
-- 离线有释义时不再显示“去某网站查”的大按钮；只有离线未收录时才把默认词典做成主按钮。
-- 其他 UI 文案与间距同步收紧（去掉了重复的“在线词典 · 默认…”标题行）。
-
-## 3.1.0：默认词典 + 单词级备用
-
-- 设置页新增「默认词典」：弹窗主按钮固定用它（默认有道），其余网站收进「其他词典」折叠区。
-- **只在当前词查不到时才换**：ECDICT 未收录时，提示「已临时改用『X』；下次查词仍使用默认词典」。
-- 「换一个词典」只对当前这个词生效，切换下个单词立刻回到默认词典。
-- 修复：离线未收录时不再误显示「扩展后台未启动」（离线查询现在完全不经过在线路径）。
-
-## 3.0.0：无 API 的多词典网站入口 + 原生划词
-
-按新要求**移除了全部第三方数据 API**：有道 JSON 接口、Free Dictionary API、Wiktionary REST、MyMemory 翻译、MW/Collins Key —— 全部删除，权限回到只剩 `storage`。
-
-- 默认**在线优先**：弹窗先给词典网站入口（有道、百度、词霸、海词、Cambridge、Oxford、MW、Collins、Longman、Wiktionary），点按钮在新标签页打开该词的查询页；同一弹窗下方仍显示 ECDICT 离线释义。
-- 国内 / 海外双区域：设置页可切换「自动 / 中国大陆优先 / 海外优先」，每个网站可单独启用，并可标记「可用 / 不可用」；标记为不可用的网站会排到后面，插件**不会**在后台探测网络。
-- 划词：长按使用**浏览器原生**选词手柄；只读选区，不建手柄、不 `preventDefault`、不清选区。单词 → 词典弹窗；短语 / 整句 / 段落 → 卡片显示原文 + 翻译网站入口（百度、有道、Google、DeepL），点之前自动复制选中内容。
-- 不再有“插件自动翻译整句”的能力：没有接口就不假装有，卡片会说明这一点。
-- 发音仍是英美两个按钮（有道公开音频地址），失败会说明原因；本地 TTS 仍为可选来源。
 
 ## 2.0.0：多词典聚合 + 原生划词翻译
 
