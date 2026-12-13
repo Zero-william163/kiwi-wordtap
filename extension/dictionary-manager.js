@@ -40,21 +40,36 @@
 
     async function run(word) {
       const settings = getSettings() || {};
+      const chosen = settings.defaultDictionary || 'youdao';
       const sources = [];
       let offline = null;
       try { offline = await offlineLookup(word); } catch (_) { offline = null; }
-      if (offline && offline.status === 'ok' && offline.entry) {
-        sources.push({ id: 'ecdict', label: 'ECDICT', status: 'ok', groups: groupsFromEcdict(offline.entry), matched: offline.matched || word });
-      } else if (offline && offline.status === 'miss') {
-        sources.push({ id: 'ecdict', label: 'ECDICT', status: 'miss', message: 'ECDICT 未收录', groups: [] });
-      }
+      const offlineSource = (offline && offline.status === 'ok' && offline.entry)
+        ? { id: 'ecdict', label: 'ECDICT', status: 'ok', groups: groupsFromEcdict(offline.entry), matched: offline.matched || word }
+        : (offline && offline.status === 'miss'
+          ? { id: 'ecdict', label: 'ECDICT', status: 'miss', message: 'ECDICT 未收录', groups: [] }
+          : { id: 'ecdict', label: 'ECDICT', status: 'error', message: '离线词典不可用', groups: [] });
 
-      let online = [];
-      if (typeof onlineLookup === 'function' && settings.offlineOnly !== true) {
-        try { online = normalizeOnline(await onlineLookup(word)); }
-        catch (error) { online = [{ id: 'online', label: '在线词典', status: 'error', message: error?.message || '在线查询失败', groups: [] }]; }
+      // One dictionary shows results at a time. Other dictionaries are never mixed in;
+      // the offline dictionary only steps in when the chosen one has nothing.
+      if (chosen === 'ecdict') {
+        sources.push(offlineSource);
+      } else if (typeof onlineLookup === 'function' && settings.offlineOnly !== true) {
+        let picked = null;
+        try {
+          const all = normalizeOnline(await onlineLookup(word));
+          picked = all.find(item => item.id === chosen) || null;
+        } catch (error) {
+          picked = { id: chosen, label: chosen, status: 'error', message: error?.message || '在线查询失败', groups: [] };
+        }
+        if (picked && picked.status === 'ok' && picked.groups.length) sources.push(picked);
+        else {
+          if (picked) sources.push(picked);
+          sources.push(Object.assign({}, offlineSource, { fallback: true }));
+        }
+      } else {
+        sources.push(Object.assign({}, offlineSource, { fallback: true }));
       }
-      for (const source of online) sources.push(source);
 
       const phonetics = { generic: '', uk: '', us: '' };
       const audio = { uk: '', us: '' };

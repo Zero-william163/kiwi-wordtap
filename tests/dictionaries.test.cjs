@@ -60,27 +60,37 @@ test('optional providers without a key are skipped, never faked', async () => {
   assert.match(results[0].message, /API Key/);
 });
 
-test('the manager keeps each dictionary separate and never merges definitions', async () => {
-  const manager = createDictionaryManager({
+test('only the chosen dictionary is shown, and ECDICT steps in when it has nothing', async () => {
+  const build = chosen => createDictionaryManager({
     offlineLookup: async () => ({ status: 'ok', matched: 'beautiful',
-      entry: { word: 'beautiful', phonetic: 'ˈbjuːtɪfəl', translation: 'a. 美丽的\nn. 美人' } }),
+      entry: { word: 'beautiful', phonetic: 'ˈbjuːtɪfəl', translation: 'a. 美丽的' } }),
     onlineLookup: async () => ([
+      { id: 'youdao', label: '有道', status: 'ok', entry: {
+        groups: [{ partOfSpeech: '', definitions: [{ definition: 'adj. 美丽的', example: '' }] }], phonetics: { uk: 'u' }, audio: {} } },
       { id: 'freeDictionary', label: 'Free Dictionary', status: 'ok', entry: {
-        groups: [{ partOfSpeech: 'adjective', definitions: [{ definition: 'Pleasing to look at', example: 'a beautiful view' }] }],
-        phonetics: { generic: '/ˈbjuːtɪfəl/' }, audio: { uk: 'u', us: 's' } } },
-      { id: 'youdao', label: '有道', status: 'error', message: '请求失败', groups: [] }
+        groups: [{ partOfSpeech: 'adjective', definitions: [{ definition: 'Pleasing to look at', example: '' }] }], phonetics: {}, audio: {} } }
     ]),
-    getSettings: () => ({ mode: 'auto' })
+    getSettings: () => ({ defaultDictionary: chosen })
   });
-  const result = await manager.lookup('beautiful');
-  assert.equal(result.status, 'ok');
-  assert.deepEqual(result.sources.map(source => source.id), ['ecdict', 'freeDictionary', 'youdao']);
-  const ecdict = result.sources.find(source => source.id === 'ecdict');
-  const free = result.sources.find(source => source.id === 'freeDictionary');
-  assert.match(ecdict.groups[0].definitions[0].definition, /美丽的/);
-  assert.match(free.groups[0].definitions[0].definition, /Pleasing/);
-  assert.equal(result.sources.find(source => source.id === 'youdao').status, 'error');
-  assert.equal(result.audio.uk, 'u');
+  const youdao = await build('youdao').lookup('beautiful');
+  assert.deepEqual(youdao.sources.map(source => source.id), ['youdao'], 'never mix dictionaries');
+  assert.match(youdao.sources[0].groups[0].definitions[0].definition, /美丽的/);
+
+  const offlineOnly = await build('ecdict').lookup('beautiful');
+  assert.deepEqual(offlineOnly.sources.map(source => source.id), ['ecdict']);
+  assert.equal(offlineOnly.sources[0].fallback, true);
+});
+
+test('a failing default dictionary falls back to ECDICT and says so', async () => {
+  const manager = createDictionaryManager({
+    offlineLookup: async () => ({ status: 'ok', entry: { word: 'charge', translation: 'n. 费用' } }),
+    onlineLookup: async () => ([{ id: 'youdao', label: '有道', status: 'error', message: '网络不可达', groups: [] }]),
+    getSettings: () => ({ defaultDictionary: 'youdao' })
+  });
+  const result = await manager.lookup('charge');
+  const ids = result.sources.map(source => source.id);
+  assert.deepEqual(ids, ['youdao', 'ecdict']);
+  assert.equal(result.sources[1].fallback, true);
 });
 
 test('the manager reports a total miss when no source has definitions', async () => {

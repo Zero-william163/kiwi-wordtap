@@ -274,6 +274,8 @@
     .tabs{display:flex;gap:6px;overflow-x:auto;margin:4px 0 8px;padding-bottom:2px;scrollbar-width:none}
     .tabs button{flex:none;border:1px solid #d6e0f2;background:transparent;color:#4a6bd8;border-radius:999px;padding:5px 10px;font:600 12px system-ui;cursor:pointer}
     .tabs button[aria-selected="true"]{background:#e8efff;border-color:#b9cdf5}
+    .more{width:100%;margin-top:6px;min-height:36px;font:600 13px system-ui;border:1px dashed #cfd9ed;background:transparent;color:#4a6bd8;border-radius:9px;cursor:pointer}
+    .ex{font-size:12px;color:#6c7a90;margin:2px 0 6px 26px}
     .section{border-top:1px dashed #e2e9f6;padding-top:8px;margin-top:8px}
     .section:first-child{border-top:0;padding-top:0;margin-top:0}
     .source-head{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#4a6bd8;font-weight:700;margin-bottom:4px}
@@ -497,32 +499,32 @@
     definition.replaceChildren(...nodes);
   }
   let lastManagerResult = null;
-  function renderTabs(result) {
-    const available = (result.sources || []).filter(source => source.status === 'ok' || source.status === 'error' || source.status === 'miss' || source.status === 'skipped');
-    if (!available.length) { tabs.hidden = true; tabs.replaceChildren(); return; }
-    const entries = [{ id: 'all', label: '全部' }].concat(available.map(source => ({ id: source.id, label: source.label })));
-    tabs.hidden = false;
-    tabs.replaceChildren(...entries.map((entry, index) => {
-      const button = el('button', '', entry.label);
-      button.type = 'button';
-      button.setAttribute('role', 'tab');
-      button.setAttribute('aria-selected', index === 0 ? 'true' : 'false');
-      button.addEventListener('click', () => {
-        [...tabs.querySelectorAll('button')].forEach(node => node.setAttribute('aria-selected', node === button ? 'true' : 'false'));
-        if (lastManagerResult) renderSections(lastManagerResult, entry.id);
-      });
-      return button;
-    }));
+  function definitionGroups(result) {
+    const source = (result.sources || []).find(item => !item.fallback) || (result.sources || [])[0];
+    if (!source) return { groups: [], source: null };
+    return { groups: source.groups || [], source };
+  }
+  function renderDefinitionList(groups, limit) {
+    const nodes = [];
+    let shown = 0;
+    for (const group of groups) {
+      const list = group.definitions || [];
+      for (const item of list) {
+        if (limit && shown >= limit) return nodes;
+        const row = el('div', 'def-row');
+        row.append(el('span', 'def-index', String(shown + 1)), el('span', 'def-text', item.definition));
+        nodes.push(row);
+        shown += 1;
+        if (limit) continue;
+        if (item.example) nodes.push(el('div', 'ex', item.example));
+      }
+      if (!limit && group.partOfSpeech) nodes.push(el('div', 'pos', group.partOfSpeech));
+    }
+    return nodes;
   }
   function renderManager(result, display, options) {
-    // Defensive: a legacy single-source result still renders instead of throwing.
-    if (!result.sources && result.entry) {
-      result = { word: result.word, matched: result.matched || result.word, status: 'ok',
-        phonetics: { generic: result.entry.phonetic || '', uk: '', us: '' }, audio: {},
-        sources: [{ id: 'ecdict', label: 'ECDICT', status: 'ok',
-          groups: [{ partOfSpeech: '', definitions: String(result.entry.translation || '').split('\n').map(line => ({ definition: line, example: '' })) }] }] };
-    }
     lastManagerResult = result;
+    const { groups, source } = definitionGroups(result);
     const shown = display || result.word || '';
     const matched = result.matched && result.matched !== result.word ? result.matched : '';
     wordNode.textContent = matched ? `${shown} → ${matched}` : shown;
@@ -530,30 +532,53 @@
     phonetic.textContent = (uk || us)
       ? [uk ? `英 /${uk}/` : '', us ? `美 /${us}/` : ''].filter(Boolean).join('　')
       : (generic ? `/${generic}/（通用音标）` : '');
-    const okSources = (result.sources || []).filter(source => source.status === 'ok' && (source.groups || []).length);
-    source.textContent = okSources.length ? okSources.map(item => item.label).join(' · ') : '未收录';
-    renderTabs(result);
-    renderSections(result, 'all');
+
+    const label = source ? source.label : '未收录';
+    source.textContent = source && source.fallback ? `${label}（默认词典无结果，已用离线备用）` : label;
+
+    const blocks = [];
+    if (groups.length) {
+      blocks.push(...renderDefinitionList(groups, state.expanded ? 0 : 3));
+      if (!state.expanded && groups.reduce((sum, group) => sum + (group.definitions || []).length, 0) > 3) {
+        const more = el('button', 'more', '详情');
+        more.type = 'button';
+        more.addEventListener('click', () => {
+          state.expanded = true;
+          renderManager(lastManagerResult, shown, options);
+        });
+        blocks.push(more);
+      } else if (state.expanded) {
+        const less = el('button', 'more', '收起');
+        less.type = 'button';
+        less.addEventListener('click', () => {
+          state.expanded = false;
+          renderManager(lastManagerResult, shown, options);
+        });
+        blocks.push(less);
+      }
+    } else {
+      blocks.push(el('div', 'empty', '这个词典暂时没有返回释义。可点「重试」或改用离线词典。'));
+    }
+    definition.replaceChildren(...blocks);
+
     const hints = [];
     if (options.count > 1) hints.push(`选中了 ${options.count} 个词，这里显示第一个词。`);
-    if (options.origin === 'link') hints.push('这个词是链接文字：单指点词不影响原链接跳转。');
-    if (options.proper && !okSources.length) {
-      hints.push(`「${shown}」首字母大写，可能是人名或专有名词；词典不提供人物资料，也不会编造。`);
-    }
-    if (!okSources.length) hints.push('各来源都没有释义。可点「重试联网」或稍后再试。');
+    if (options.proper) hints.push(`「${shown}」首字母大写，可能是人名或专有名词；词典不提供人物资料。`);
     hints.push('滑动文章、轻点空白或按 Esc 收起');
     notice.textContent = hints.filter(Boolean).join('\n');
-    const canOnline = settings.mode !== 'offline';
-    onlineButton.hidden = !canOnline;
-    onlineButton.textContent = '重新查询';
+    onlineButton.hidden = settings.mode === 'offline';
+    onlineButton.textContent = '重试';
     onlineButton.disabled = false;
-    const key = result.word || shown;
-    favoriteButton.textContent = favorites[key] ? '已收藏' : '收藏';
-    favoriteButton.disabled = !okSources.length;
+    favoriteButton.textContent = favorites[result.word || shown] ? '已收藏' : '收藏';
+    favoriteButton.disabled = !groups.length;
     state.entry = {
-      word: key, phonetic: uk || generic, translation: firstDefinitionText(result),
-      source: okSources.map(item => item.label).join(', '), matched: matched || key
+      word: result.word || shown, phonetic: uk || generic,
+      translation: (groups[0]?.definitions?.[0]?.definition) || '',
+      source: label, matched: matched || result.word || shown
     };
+  }
+  function popupVisible() {
+    return getComputedStyle(host).display !== 'none' && panel.getBoundingClientRect().height > 0;
   }
 
   async function lookup(word, anchor, online = false, options = {}) {

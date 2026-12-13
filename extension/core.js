@@ -7,6 +7,7 @@
   'use strict';
   const DEFAULT_SETTINGS = Object.freeze({
     mode: 'auto', debug: false, linkWords: false, testCard: false,
+    defaultDictionary: 'youdao',
     voiceSource: 'online', voiceUK: '', voiceUS: '', rate: 0.9,
     selectionMode: 'auto', selectionDelay: 500, translateSelection: true, targetLang: 'zh-CN',
     dictionarySources: ['freeDictionary', 'wiktionary', 'youdao', 'merriam', 'collins'],
@@ -91,6 +92,8 @@
       debug: input?.debug === true,
       linkWords: input?.linkWords === true,
       testCard: input?.testCard === true,
+      defaultDictionary: ['youdao', 'freeDictionary', 'wiktionary', 'ecdict'].includes(input?.defaultDictionary)
+        ? input.defaultDictionary : 'youdao',
       voiceSource: input?.voiceSource === 'local' ? 'local' : 'online',
       selectionMode: input?.selectionMode === 'manual' ? 'manual' : 'auto',
       selectionDelay: Math.min(1500, Math.max(300, Number.isFinite(Number(input?.selectionDelay)) ? Number(input.selectionDelay) : 500)),
