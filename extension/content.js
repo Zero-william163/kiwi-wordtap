@@ -307,6 +307,20 @@
     .more{width:100%;margin-top:4px;min-height:32px;font:600 13px system-ui;border:1px dashed #cfd9ed;background:transparent;color:#4a6bd8;border-radius:9px;cursor:pointer}
     .ex{font-size:12px;color:#6c7a90;margin:2px 0 6px 26px}
     .section{border-top:1px dashed #e2e9f6;padding-top:8px;margin-top:8px}
+    /* Dark card: the default look, matching the reader's dark chrome */
+    .panel.theme-dark{background:#0f1e33;color:#e9f0fb;border-color:#22334d;box-shadow:0 10px 34px #0008}
+    .theme-dark .word{color:#ffffff}
+    .theme-dark .phonetic,.theme-dark .notice{color:#93a3ba}
+    .theme-dark .source{color:#9fc6ff}
+    .theme-dark .def-index{background:#1b2c45;color:#9fc6ff}
+    .theme-dark .def-text{color:#e9f0fb}
+    .theme-dark .ex{color:#93a3ba}
+    .theme-dark .more{border-color:#2c3d5b;color:#9fc6ff}
+    .theme-dark .actions{border-top-color:#22334d}
+    .theme-dark .actions button{background:#16263c;border-color:#2c3d5b;color:#dbe7ff}
+    .theme-dark .close{color:#93a3ba}
+    .theme-dark .close:hover{background:#1b2c45}
+    .theme-dark .section{border-top-color:#22334d}
     .section:first-child{border-top:0;padding-top:0;margin-top:0}
     .source-head{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#4a6bd8;font-weight:700;margin-bottom:4px}
     .source-head .state{color:#8794a8;font-weight:600}
@@ -483,6 +497,9 @@
     return getComputedStyle(host).display !== 'none' && panel.getBoundingClientRect().height > 0;
   }
 
+  function applyTheme() {
+    panel.classList.toggle('theme-dark', settings.theme !== 'classic');
+  }
   function showState(word, anchor, display) {
     lastWord = word;
     lastRaw = display || word;
@@ -491,6 +508,7 @@
     wordNode.textContent = lastRaw;
     phonetic.textContent = '';
     definition.replaceChildren();
+    applyTheme();
     host.style.setProperty('display', 'block', 'important');
     position();
     lookupLoading = true;
@@ -882,23 +900,14 @@
     const distance = Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y);
     const limit = (TAP_LIMITS[gesture.pointerType] || TAP_LIMITS.mouse).maxPx;
     // Same limit isTap uses: finger jitter under it is a tap, beyond it is a scroll.
-    if (distance > limit) {
+    if (distance > 8) {
+      // Tap and swipe are different gestures: as soon as the finger travels, the reader
+      // is scrolling, so the panel disappears immediately and stays away.
       gesture.moved = true;
       clearTimeout(longPressTimer);
-      // Swiping: the panel must not block the gesture. Bring it back once the finger lifts.
-      if (host.style.display !== 'none' && payloadFor()) {
-        scrollRestore = payloadFor();
-        hide();
-      }
       clearTimeout(scrollIdleTimer);
-      scrollIdleTimer = setTimeout(() => {
-        const payload = scrollRestore;
-        scrollRestore = null;
-        if (!payload || lookupLoading || selectionActive() || activePointers.size) return;
-        state.forceEdge = true;
-        renderEntry(payload.result, payload.display, payload.options);
-        state.forceEdge = false;
-      }, 550);
+      scrollRestore = null;
+      if (host.style.display !== 'none') hide();
     }
     if (distance > 30) gesture.cancelled = true;
   }, { capture: true, passive: true });
