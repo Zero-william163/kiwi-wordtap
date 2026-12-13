@@ -17,7 +17,8 @@
   /* One gesture state machine for both features. A long press or any native selection
      takes over; tap lookup may only run when the interaction stayed a plain tap. */
   let gestureState = 'IDLE'; // IDLE | TAP_PENDING | TAP_LOOKUP | SELECTION_MODE
-  let longPressTimer = 0;
+  let longPressTimer = 0, longPressReached = false, selectionSeen = false;
+  const LONG_PRESS_MS = 500;
   function setGestureState(next, reason) {
     if (gestureState === next) return;
     gestureState = next;
@@ -28,6 +29,7 @@
     setGestureState('SELECTION_MODE', reason);
     if (host.style.display !== 'none') hide();
   }
+  let lastTapAt = 0;
   let gesture = null, sequence = 0, lastWord = '', lastRaw = '', lastAnchor = null, lastAnchorScroll = null, viewportFrame = 0, lastLookupAt = 0;
   let backgroundRetryAt = 0;
   const activePointers = new Map();
@@ -554,7 +556,7 @@
     const expanded = settings.displayMode === 'detailed' || state.expanded;
     if (groups.length) {
       blocks.push(...renderDefinitionList(groups, expanded ? 0 : 3));
-      if (!expanded && groups.reduce((sum, group) => sum + (group.definitions || []).length, 0) > 3) {
+      if (!expanded) {
         const more = el('button', 'more', '详情');
         more.type = 'button';
         more.addEventListener('click', () => {
@@ -777,10 +779,13 @@
     purgeStalePointers();
     activePointers.set(event.pointerId, Date.now());
     setGestureState('TAP_PENDING', 'pointerdown');
+    selectionSeen = false;
     clearTimeout(longPressTimer);
     longPressTimer = setTimeout(() => {
-      if (gestureState === 'TAP_PENDING') enterSelectionMode('长按');
-    }, TAP_LIMITS.touch.maxMs);
+      // Reaching the threshold only marks a long press; the mode switches when the
+      // browser actually starts selecting (selectstart/contextmenu/selectionchange).
+      longPressReached = true;
+    }, LONG_PRESS_MS);
     if (inPopup(event)) return;
     gesture = { x: event.clientX, y: event.clientY, time: event.timeStamp, scrollX, scrollY,
       pointerId: event.pointerId, pointerType: event.pointerType || 'mouse', moved: false, multi: false, cancelled: false };
@@ -818,12 +823,21 @@
     clearTimeout(longPressTimer);
     const start = gesture;
     if (start?.pointerId === event.pointerId) gesture = null;
-    if (gestureState === 'SELECTION_MODE' || selectionActive()) {
+    if (gestureState === 'SELECTION_MODE' || selectionSeen || selectionActive()) {
       // Long press / native selection: never open the word panel here.
       enterSelectionMode('pointerup 时有选区');
       lowPriority(commitTrace());
       return;
     }
+    if (longPressReached && !selectionActive()) {
+      // Long press that produced no selection: do not fall back to tap lookup, and do
+      // not leave the state machine stuck for the next touch.
+      longPressReached = false;
+      setGestureState('IDLE', '长按但无选区');
+      lowPriority(commitTrace());
+      return;
+    }
+    longPressReached = false;
     if (!trace) startTrace('pointerup', { x: Math.round(event.clientX), y: Math.round(event.clientY) });
     step('B 收到 pointerup', true, { x: Math.round(event.clientX), y: Math.round(event.clientY) });
     if (!start) { step('F 手势判定', false, '没有匹配的 pointerdown（可能被其它脚本拦截）'); lowPriority(commitTrace()); return; }
@@ -856,7 +870,8 @@
   document.addEventListener('click', event => {
     if (inPopup(event)) return;
     if (isBlocked(event)) { hide(); return; }
-    if (gestureState === 'SELECTION_MODE' || selectionActive()) return;
+    if (gestureState === 'SELECTION_MODE' || selectionSeen || selectionActive()) return;
+    if (Date.now() - lastTapAt > 900) return;
     const hit = wordFromPoint(event.clientX, event.clientY);
     if (!hit.word) { hide(); return; }
     if (hit.word === lastWord && Date.now() - lastLookupAt < 900) return;
@@ -909,9 +924,9 @@
     if (host.style.display !== 'none' && lastAnchorScroll && moved(lastAnchorScroll)) hide();
   }, { capture: true, passive: true });
   document.addEventListener('contextmenu', () => { gesture = null; enterSelectionMode('contextmenu'); }, { capture: true, passive: true });
-  document.addEventListener('selectstart', () => { gesture = null; enterSelectionMode('selectstart'); }, { capture: true, passive: true });
+  document.addEventListener('selectstart', () => { gesture = null; selectionSeen = true; enterSelectionMode('selectstart'); }, { capture: true, passive: true });
   document.addEventListener('selectionchange', () => {
-    if (selectionActive()) enterSelectionMode('selectionchange');
+    if (selectionActive()) { selectionSeen = true; enterSelectionMode('selectionchange'); }
     else if (gestureState === 'SELECTION_MODE') setGestureState('IDLE', '选区已清除');
   }, { passive: true });
   document.addEventListener('keydown', event => { if (event.key === 'Escape') hide(); });
