@@ -1,7 +1,7 @@
-/* Native selection translation. It only reads the browser's own selection:
-   it never creates handles, never calls preventDefault, and never clears the range.
-   Dragging a handle fires many selectionchange events, so requests are debounced
-   and guarded by a request id so an old answer can never replace a newer one. */
+/* Selection translation with a single render entry.
+   The browser may not report handle drags, so the card never follows the range:
+   it lives in a fixed bottom safe area, and only its own buttons take touches.
+   Every range change bumps a version; stale translations can never win. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -9,248 +9,181 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
   const MAX_CHARS = 5000;
-  const DEFAULT_DELAY = 900;
+  const STABLE_MS = 800;      // range must stop changing for this long
+  const POLL_MS = 250;
+  const WORD_RE = /^[A-Za-z\u00C0-\u024F]+(?:['’-][A-Za-z\u00C0-\u024F]+)*[,.;:!?]*$/;
 
   function classify(text) {
     const value = String(text || '').replace(/\s+/g, ' ').trim();
     if (!value) return { kind: 'empty', text: '' };
     const words = value.split(' ').filter(Boolean);
-    // A tap-selected word often drags a comma or full stop along with it.
-    const isWord = words.length === 1 &&
-      /^[A-Za-z\u00C0-\u024F]+(?:['’-][A-Za-z\u00C0-\u024F]+)*[,.;:!?]*$/.test(words[0]);
     if (value.length > MAX_CHARS) return { kind: 'too-long', text: value, length: value.length };
-    if (isWord) return { kind: 'word', text: value };
+    if (words.length === 1 && WORD_RE.test(words[0])) return { kind: 'word', text: value };
     if (words.length <= 4 && !/[.!?]$/.test(value)) return { kind: 'phrase', text: value };
-    return { kind: 'sentence', text: value };
+    return value.length > 300 ? { kind: 'paragraph', text: value } : { kind: 'sentence', text: value };
   }
 
   function createSelectionTranslator(options) {
-    const opts = options || {};
-    const doc = opts.document || document;
-    const win = opts.window || window;
-    const translate = opts.translate;
-    const lookupWord = opts.lookupWord;
-    const getSettings = opts.getSettings || (() => ({}));
+    const o = options || {};
+    const doc = o.document || document;
+    const win = o.window || window;
+    const getSettings = o.getSettings || (() => ({}));
+    const translate = o.translate || (async () => ({ status: 'error', message: '未配置翻译' }));
+    const lookupWord = o.lookupWord || (() => {});
+    const getSites = o.getTranslateSites || (() => []);
+    const openTranslate = o.openTranslate || (() => {});
+
     const host = doc.createElement('div');
     host.id = 'wordtap-selection-card';
     host.setAttribute('data-wordtap-ignore', '');
     const shadow = host.attachShadow({ mode: 'closed' });
-    let timer = 0, requestId = 0, lastText = '', mode = '', current = null, anchorRect = null;
-    let lastSelection = '';
-
     const style = doc.createElement('style');
     style.textContent = `
       :host{color-scheme:light dark}
       *{box-sizing:border-box}
-      .card,.bar{position:fixed;z-index:2147483646;pointer-events:auto;font:14px/1.55 system-ui,-apple-system,"Noto Sans",sans-serif;
-        background:#fff;color:#192840;border:1px solid #cfd9ed;border-radius:12px;box-shadow:0 8px 28px #15234230;
-        padding:10px 12px;max-width:calc(100vw - 16px);overflow:auto;max-height:46vh}
-      .bar{display:flex;gap:6px;padding:6px}
-      button{border:1px solid #d6e0f2;background:#f6f9ff;color:#28406d;border-radius:8px;padding:7px 11px;min-height:40px;
-        font:600 13px system-ui;cursor:pointer}
-      button:hover{background:#eaf1ff}
-      .head{font-size:12px;color:#5b6c87;margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:300px}
-      .original{margin:0 0 6px;color:#4a5a74;font-size:13px;white-space:pre-wrap;max-height:3.2em;overflow:auto}
-      .translated{font-size:16px;white-space:pre-wrap;overflow-wrap:anywhere}
-      .actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;border-top:1px solid #e6ecf7;padding-top:8px}
-      .notice{font-size:12px;color:#7a879e;margin-top:6px;white-space:pre-wrap}
+      .card{position:fixed;left:8px;right:8px;bottom:8px;z-index:2147483646;pointer-events:auto;
+        font:14px/1.5 system-ui,-apple-system,"Noto Sans",sans-serif;background:#fff;color:#192840;
+        border:1px solid #cfd9ed;border-radius:12px;box-shadow:0 8px 24px #15234230;
+        padding:8px 10px;max-height:28vh;overflow:auto}
+      .card.compact{padding:6px 10px;max-height:none}
+      .head{font-size:11px;color:#5b6c87;margin-bottom:2px}
+      .orig{font-size:12px;color:#5a6a80;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:4px}
+      .out{font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}
+      .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+      button{border:1px solid #d6e0f2;background:#f6f9ff;color:#28406d;border-radius:8px;padding:5px 9px;
+        min-height:34px;font:600 12px system-ui;cursor:pointer}
       @media (prefers-color-scheme:dark){
-        .card,.bar{background:#151f31;color:#eaf1ff;border-color:#26344c}
-        .original{color:#a9b8cf}.head{color:#93a3ba}.notice{color:#93a3ba}
+        .card{background:#151f31;color:#eaf1ff;border-color:#26344c}
+        .head,.orig{color:#93a3ba}
         button{background:#1b2740;border-color:#2c3d5b;color:#dbe7ff}
-        .actions{border-top-color:#26344c}
       }`;
     shadow.append(style);
+    (doc.body || doc.documentElement).append(host);
 
-    function currentSelection() {
-      const selection = win.getSelection();
-      if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
-      const text = selection.toString().replace(/\s+/g, ' ').trim();
+    let version = 0;            // bumps on every observable range change
+    let requestVersion = 0;     // which version the in-flight translation belongs to
+    let lastKey = '';
+    let stableTimer = 0;
+    let card = null;
+
+    function snapshot() {
+      const sel = win.getSelection();
+      if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+      const text = sel.toString().replace(/\s+/g, ' ').trim();
       if (!text) return null;
-      const range = selection.getRangeAt(0);
-      const rect = range.getBoundingClientRect();
-      return { text, rect, range };
+      const rect = sel.getRangeAt(0).getBoundingClientRect();
+      if (!rect || (!rect.width && !rect.height)) return null;
+      return { text, rect, version };
     }
-    function place(node, rect) {
-      const pad = 8;
-      const width = Math.min(370, win.innerWidth - pad * 2);
-      node.style.width = width + 'px';
-      const height = node.offsetHeight || 120;
-      // Prefer below the selection, but never cover the native handles at the ends.
-      let top = rect.bottom + 14;
-      if (top + height > win.innerHeight - pad) top = Math.max(pad, rect.top - height - 14);
-      let left = rect.left;
-      if (left + width > win.innerWidth - pad) left = win.innerWidth - width - pad;
-      left = Math.max(pad, left);
-      node.style.left = left + 'px';
-      node.style.top = Math.max(pad, top) + 'px';
+    function keyOf(s) {
+      return [s.text, Math.round(s.rect.top), Math.round(s.rect.left),
+        Math.round(s.rect.width), Math.round(s.rect.height)].join('|');
     }
-    function clear() {
-      requestId += 1;
-      clearTimeout(timer);
-      shadow.querySelectorAll('.card,.bar').forEach(node => node.remove());
-      lastText = '';
-    }
-    function outsideSelection(event) {
-      return event.composedPath().includes(host);
-    }
-    function copy(text) {
-      try { win.navigator.clipboard.writeText(text); } catch (_) {}
-    }
-    function buildCard(state) {
-      const card = doc.createElement('section');
-      card.className = 'card';
-      card.setAttribute('role', 'dialog');
-      card.setAttribute('aria-label', '划词翻译');
-      const head = doc.createElement('div');
-      head.className = 'head';
-      head.textContent = state.kind === 'word' ? '单词' : state.kind === 'phrase' ? '短语' : '选区翻译';
-      const original = doc.createElement('div');
-      original.className = 'original';
-      original.textContent = state.text;
-      const body = doc.createElement('div');
-      body.className = state.translated ? 'translated' : 'notice';
-      body.textContent = state.translated || state.notice || '';
-      const actions = doc.createElement('div');
-      actions.className = 'actions';
-      const make = (label, handler) => {
-        const button = doc.createElement('button');
-        button.type = 'button';
-        button.textContent = label;
-        button.addEventListener('click', handler);
-        return button;
+
+    /* The only place a card is created, updated or removed. */
+    function renderSelectionPanel(state) {
+      if (state === null) {
+        if (card) { card.remove(); card = null; }
+        return;
+      }
+      if (!card) {
+        card = doc.createElement('section');
+        card.className = 'card';
+        card.setAttribute('role', 'dialog');
+        card.setAttribute('aria-label', '划词翻译');
+        card.innerHTML = '<div class="head"></div><div class="orig"></div><div class="out"></div><div class="row"></div>';
+        shadow.append(card);
+      }
+      card.classList.toggle('compact', state.compact === true);
+      card.querySelector('.head').textContent = state.head || '';
+      card.querySelector('.orig').textContent = state.text || '';
+      const out = card.querySelector('.out');
+      out.textContent = state.output || '';
+      out.style.display = state.output ? '' : 'none';
+      const row = card.querySelector('.row');
+      row.replaceChildren();
+      const add = (label, fn) => {
+        const b = doc.createElement('button');
+        b.type = 'button';
+        b.textContent = label;
+        b.addEventListener('click', fn);
+        row.append(b);
       };
-      if (state.retry) actions.append(make('重试', state.retry));
-      actions.append(make('查词', () => { const word = firstWord(state.text); if (word) lookupWord(word, state.rect); }));
-      actions.append(make('复制原文', () => copy(state.text)));
-      if (state.translated) actions.append(make('复制译文', () => copy(state.translated)));
-      actions.append(make('关闭', clear));
-      card.append(head, original, body, actions);
-      return card;
+      if (state.retry) add('重试', state.retry);
+      if (state.kind === 'too-long') add('缩短选区', () => renderSelectionPanel(null));
+      if (state.showTranslate && translate) add('翻译', () => startTranslation(state.snap));
+      if (state.snap) {
+        add('查词', () => { const m = String(state.snap.text).match(/[A-Za-z\u00C0-\u024F][A-Za-z\u00C0-\u024F'’-]*/); if (m) lookupWord(m[0], state.snap.rect); });
+        for (const site of getSites()) add(site.label, () => openTranslate(site.id, state.snap.text));
+      }
+      add('关闭', () => renderSelectionPanel(null));
     }
-    function buildBar(state) {
-      const bar = doc.createElement('div');
-      bar.className = 'bar';
-      bar.setAttribute('role', 'toolbar');
-      const make = (label, handler) => {
-        const button = doc.createElement('button');
-        button.type = 'button';
-        button.textContent = label;
-        button.addEventListener('click', handler);
-        return button;
-      };
-      bar.append(make('翻译', () => runTranslate(state)), make('查词', () => {
-        const word = firstWord(state.text);
-        if (word) lookupWord(word, state.rect);
-      }), make('复制', () => copy(state.text)), make('关闭', clear));
-      return bar;
-    }
-    function firstWord(text) {
-      const match = String(text || '').match(/[A-Za-z\u00C0-\u024F][A-Za-z\u00C0-\u024F'’-]*/);
-      return match ? match[0] : '';
-    }
-    function show(state) {
-      const previous = shadow.querySelector('.card,.bar');
-      const node = state.mode === 'manual' ? buildBar(state) : buildCard(state);
-      if (previous) previous.remove();
-      shadow.append(node);
-      if (state.rect) place(node, state.rect);
-    }
-    function runTranslate(state) {
-      const id = ++requestId;
-      show({ mode: 'auto', kind: state.kind, text: state.text, notice: '正在翻译…', rect: state.rect });
-      Promise.resolve(translate(state.text)).then(result => {
-        if (id !== requestId) return;                    // a newer selection won
-        if (result.status !== 'ok') throw new Error(result.message || '翻译失败');
-        show({ mode: 'auto', kind: state.kind, text: state.text, translated: result.text, rect: state.rect });
+
+    function startTranslation(snap) {
+      const v = ++requestVersion;
+      renderSelectionPanel({ head: kindLabel(snap), text: snap.text, output: '正在翻译…', compact: true, snap });
+      Promise.resolve(translate(snap.text)).then(result => {
+        if (v !== requestVersion) return;             // a newer range won
+        if (!result || result.status !== 'ok') throw new Error(result?.message || '翻译失败');
+        renderSelectionPanel({ head: kindLabel(snap), text: snap.text, output: result.text, snap });
       }).catch(error => {
-        if (id !== requestId) return;
-        show({ mode: 'auto', kind: state.kind, text: state.text, notice: error.message || '翻译失败',
-          retry: () => runTranslate(state), rect: state.rect });
+        if (v !== requestVersion) return;
+        renderSelectionPanel({ head: kindLabel(snap), text: snap.text, output: error.message, snap,
+          retry: () => startTranslation(snap) });
       });
     }
-    function handleSelection() {
-      const selection = currentSelection();
-      if (!selection) { clear(); return; }
-      const { text, rect } = selection;
-      if (text === lastText) { anchorRect = rect; return; }
-      lastText = text;
-      anchorRect = rect;
-      const settings = getSettings() || {};
-      const info = classify(text);
-      if (info.kind === 'too-long') {
-        show({ mode: 'auto', kind: 'too-long', text: text.slice(0, 200) + '…',
-          notice: `选中了 ${info.length} 个字符，超过上限 ${MAX_CHARS}。请缩短选区，或分段翻译。`, rect });
-        return;
-      }
-      if (info.kind === 'word') {
-        clear();
-        if (settings.translateSelection !== false) lookupWord(info.text);
-        return;
-      }
-      if (settings.selectionMode === 'manual') {
-        show({ mode: 'manual', kind: info.kind, text: info.text, rect });
-        return;
-      }
-      runTranslate({ kind: info.kind, text: info.text, rect });
-    }
-    function schedule(delay) {
-      clearTimeout(timer);
-      timer = setTimeout(handleSelection, typeof delay === 'number' ? delay : DEFAULT_DELAY);
+    function kindLabel(snap) {
+      const info = classify(snap.text);
+      return info.kind === 'phrase' ? '短语' : info.kind === 'sentence' ? '句子' : info.kind === 'paragraph' ? '段落' : '选区';
     }
 
-    function onSelectionChange() {
-      // While the user is dragging a handle the selection changes many times in a row;
-      // each change only restarts the debounce timer.
-      schedule(getSettings()?.selectionDelay || DEFAULT_DELAY);
-    }
-    function onScroll() {
-      const selection = currentSelection();
-      if (!selection) { clear(); return; }
-      const node = shadow.querySelector('.card,.bar');
-      if (node) place(node, selection.rect);
-    }
-    function onPointerDown(event) {
-      if (!outsideSelection(event)) return;
-      // Tapping inside our own card must not clear it; tapping the page resets state.
-      if (host.contains(event.target)) return;
-    }
-    let lastPolledText = '';
-    const poll = setInterval(() => {
-      const selection = win.getSelection();
-      if (!selection || selection.isCollapsed) {
-        lastPolledText = '';
+    function evaluate() {
+      const snap = snapshot();
+      if (!snap) { renderSelectionPanel(null); lastKey = ''; return; }
+      const key = keyOf(snap);
+      lastKey = key;
+      const info = classify(snap.text);
+      if (info.kind === 'too-long') {
+        renderSelectionPanel({ head: '选区太长', text: info.text.slice(0, 120) + '…',
+          output: `选中 ${info.length} 个字符，超过上限 ${MAX_CHARS}，请缩短选区。`, kind: 'too-long', snap });
         return;
       }
-      const text = selection.toString().replace(/\s+/g, ' ').trim();
-      if (text && text !== lastPolledText) {
-        lastPolledText = text;
-        onSelectionChange();
+      if ((getSettings() || {}).selectionMode === 'manual') {
+        renderSelectionPanel({ head: kindLabel(snap), text: snap.text, snap, showTranslate: true });
+        return;
       }
-    }, 350);
+      startTranslation(snap);
+    }
+    function schedule() {
+      clearTimeout(stableTimer);
+      stableTimer = setTimeout(evaluate, STABLE_MS);
+    }
+    function onSelectionChange() {
+      version += 1;
+      requestVersion = version;      // invalidate anything in flight
+      clearTimeout(stableTimer);
+      stableTimer = setTimeout(evaluate, STABLE_MS);
+    }
+
+    let lastSeenKey = '';
+    const poll = setInterval(() => {
+      const snap = snapshot();
+      if (!snap) { if (card) { renderSelectionPanel(null); lastKey = ''; lastSeenKey = ''; } return; }
+      const key = keyOf(snap);
+      if (key !== lastSeenKey) { lastSeenKey = key; onSelectionChange(); }
+    }, POLL_MS);
 
     doc.addEventListener('selectionchange', onSelectionChange, { passive: true });
-    win.addEventListener('scroll', onScroll, { passive: true, capture: true });
-    win.addEventListener('resize', onScroll, { passive: true });
-    doc.addEventListener('pointerdown', onPointerDown, { capture: true, passive: true });
-
-    (doc.body || doc.documentElement).append(host);
     return {
       destroy() {
-        clear();
-        clearInterval(poll);
+        clearInterval(poll); clearTimeout(stableTimer); renderSelectionPanel(null);
         doc.removeEventListener('selectionchange', onSelectionChange);
-        win.removeEventListener('scroll', onScroll, { capture: true });
-        win.removeEventListener('resize', onScroll);
-        doc.removeEventListener('pointerdown', onPointerDown, { capture: true });
         host.remove();
       },
-      clear,
-      // Test seam: run the debounced logic immediately.
-      handleSelection,
-      get current() { return { lastText, mode, requestId, anchorRect }; }
+      clear: () => renderSelectionPanel(null),
+      handleSelection: evaluate,
+      get state() { return { version, lastKey, hasCard: Boolean(card) }; }
     };
   }
-
-  return { createSelectionTranslator, classify, MAX_CHARS, DEFAULT_DELAY };
+  return { createSelectionTranslator, classify, MAX_CHARS, STABLE_MS };
 });
