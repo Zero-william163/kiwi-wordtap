@@ -39,6 +39,7 @@
   /* One physical interaction = one transaction. pointerup owns the primary lookup;
      click may recover the same transaction when classification or extraction failed. */
   let txnId = 0, txnLookedUp = false, lastPointerUp = null;
+  let scrollRestore = null, scrollIdleTimer = 0;
   let gesture = null, sequence = 0, lastWord = '', lastRaw = '', lastAnchor = null, lastAnchorScroll = null, viewportFrame = 0, lastLookupAt = 0;
   let backgroundRetryAt = 0;
   const activePointers = new Map();
@@ -450,6 +451,15 @@
     return selection && !selection.isCollapsed && selection.toString().trim().length > 0;
   }
   function position() {
+    if (state.forceEdge) {
+      const width = Math.min(350, innerWidth - 16);
+      const height = Math.min(panel.scrollHeight || 180, innerHeight * 0.34);
+      panel.style.width = width + 'px';
+      panel.style.maxHeight = Math.round(innerHeight * 0.34) + 'px';
+      panel.style.left = Math.max(8, (innerWidth - width) / 2) + 'px';
+      panel.style.top = Math.max(8, innerHeight - height - 12) + 'px';
+      return;
+    }
     if (selectionActive()) {
       // Never overlay the selected range or its handles.
       const width = Math.min(350, innerWidth - 16);
@@ -1001,9 +1011,22 @@
       return;
     }
     if (gesture && moved(gesture)) gesture.cancelled = true;
-    // A page that reflows or fires a late scroll must not close a panel that is loading.
-    if (lookupLoading) return;
-    if (host.style.display !== 'none' && lastAnchorScroll && moved(lastAnchorScroll)) hide();
+    if (!lastAnchorScroll || !moved(lastAnchorScroll)) return;
+    // The panel must never sit on the text you are scrolling towards: hide it now,
+    // then bring it back at the bottom edge once the page has settled.
+    if (host.style.display !== 'none' && state.lastPayload) {
+      scrollRestore = state.lastPayload;
+      hide();
+    }
+    clearTimeout(scrollIdleTimer);
+    scrollIdleTimer = setTimeout(() => {
+      const payload = scrollRestore;
+      scrollRestore = null;
+      if (!payload || lookupLoading || selectionActive()) return;
+      state.forceEdge = true;
+      renderEntry(payload.result, payload.display, payload.options);
+      state.forceEdge = false;
+    }, 550);
   }, { capture: true, passive: true });
   document.addEventListener('contextmenu', () => { gesture = null; enterSelectionMode('contextmenu'); }, { capture: true, passive: true });
   document.addEventListener('selectstart', () => {
