@@ -60,6 +60,28 @@
     });
   }
 
+  /* ---------- API health ---------- */
+  const STATUS_TEXT = { ok: '通过', limited: '限流/受限', down: '不可用', timeout: '超时',
+    'needs-key': '需 Key（未接入）', 'needs-license': '需授权（未接入）', unknown: '未知' };
+  function renderApis(results) {
+    const node = $('diag-apis');
+    if (!globalThis.WordTapHealth) { node.textContent = '接口模块未加载'; return; }
+    const lines = WordTapHealth.APIS.map(item => {
+      const live = results && results[item.id];
+      const state = live ? (STATUS_TEXT[live.status] || live.status) + (live.ms ? ` · ${live.ms}ms` : '') : STATUS_TEXT[item.status];
+      return `${item.label}：${state}${item.status === 'needs-key' || item.status === 'needs-license' ? '（不会要求你申请）' : ''}`;
+    });
+    node.textContent = lines.join('\n');
+  }
+  async function recheckApis() {
+    const out = {};
+    for (const id of ['youdao', 'freeDictionary', 'wiktionary', 'mymemory', 'ecdict']) {
+      out[id] = await WordTapHealth.probe(id, fetch, 'beautiful');
+      renderApis(out);
+    }
+    chrome.storage.local.set({ apiHealth: { at: Date.now(), results: out } });
+  }
+
   /* ---------- default dictionary ---------- */
   const DICTS = [
     { id: 'youdao', label: '有道词典', status: '已接入 · 中文释义 / 音标' },
@@ -406,6 +428,7 @@
   $('clear-history').addEventListener('click', () => chrome.storage.local.set({ history: [] }));
   $('clear-favorites').addEventListener('click', () => chrome.storage.local.set({ favorites: {} }));
   $('clear-debug').addEventListener('click', () => chrome.storage.local.set({ debugLog: [], lastInjection: null, traces: [] }));
+  $('recheck-apis').addEventListener('click', () => { $('diag-apis').textContent = '测试中…'; recheckApis(); });
   $('voice-uk').addEventListener('change', () => save({ voiceUK: $('voice-uk').value }));
   $('voice-us').addEventListener('change', () => save({ voiceUS: $('voice-us').value }));
   $('voice-rate').addEventListener('input', () => {

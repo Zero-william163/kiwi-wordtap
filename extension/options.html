@@ -71,12 +71,14 @@
   <dt>离线词典</dt><dd id="diag-offline">检查中…</dd>
   <dt>扩展后台</dt><dd id="diag-background">检查中…</dd>
   <dt>在线词典</dt><dd id="diag-online">未测试（经后台）</dd>
+  <dt>接口状态</dt><dd id="diag-apis">读取中…</dd>
   <dt>最近点击追踪</dt><dd id="diag-traces">暂无</dd>
   <dt>最近查询</dt><dd id="diag-last">暂无</dd>
   <dt>最近错误</dt><dd id="diag-errors">暂无</dd>
 </dl>
 <div class="row"><button id="test-offline" type="button">测试离线词典</button><button id="test-online" type="button">测试在线词典</button></div>
-<button id="clear-debug" type="button">清除诊断记录</button></section>
+<button id="clear-debug" type="button">清除诊断记录</button>
+<button id="recheck-apis" type="button">重新测试接口</button></section>
 
 <section><h2>离线与在线</h2><p id="dictionary-count" class="hint">离线词典随安装包附带，无需另行下载。</p><p class="hint">在线使用有道词典的公开查询接口，不需要 API Key；请求由扩展后台发出（离线词典不依赖它）。</p><p class="hint">只发送当前查询单词，不发送文章、网址或阅读历史；服务商仍会收到你的网络 IP。在线结果是参考翻译，可能不适合新闻上下文。</p><button id="clear-cache" type="button">清除联网查词缓存</button><p id="cache-status" role="status" class="hint" aria-live="polite"></p></section>
 
