@@ -879,7 +879,24 @@
     const distance = Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y);
     const limit = (TAP_LIMITS[gesture.pointerType] || TAP_LIMITS.mouse).maxPx;
     // Same limit isTap uses: finger jitter under it is a tap, beyond it is a scroll.
-    if (distance > limit) { gesture.moved = true; clearTimeout(longPressTimer); }
+    if (distance > limit) {
+      gesture.moved = true;
+      clearTimeout(longPressTimer);
+      // Swiping: the panel must not block the gesture. Bring it back once the finger lifts.
+      if (host.style.display !== 'none' && state.lastPayload) {
+        scrollRestore = state.lastPayload;
+        hide();
+      }
+      clearTimeout(scrollIdleTimer);
+      scrollIdleTimer = setTimeout(() => {
+        const payload = scrollRestore;
+        scrollRestore = null;
+        if (!payload || lookupLoading || selectionActive() || activePointers.size) return;
+        state.forceEdge = true;
+        renderEntry(payload.result, payload.display, payload.options);
+        state.forceEdge = false;
+      }, 550);
+    }
     if (distance > 30) gesture.cancelled = true;
   }, { capture: true, passive: true });
   document.addEventListener('pointercancel', event => {
