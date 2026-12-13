@@ -30,6 +30,12 @@
     if (host.style.display !== 'none') hide();
   }
   let lastTapAt = 0, lookupLoading = false, selectionHoldUntil = 0;
+  let selectionTextAtDown = '';
+  const selectionText = () => {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed) return '';
+    return sel.toString().replace(/\s+/g, ' ').trim();
+  };
   /* One physical interaction = one transaction. pointerup owns the primary lookup;
      click may recover the same transaction when classification or extraction failed. */
   let txnId = 0, txnLookedUp = false, lastPointerUp = null;
@@ -455,7 +461,6 @@
   }
 
   function showState(word, anchor, display) {
-    if (selectionActive() && selectionSeen) return;   // only a selection made by this gesture owns the screen
     lastWord = word;
     lastRaw = display || word;
     lastAnchor = anchor;
@@ -797,6 +802,8 @@
     txnId += 1;
     txnLookedUp = false;
     lastPointerUp = null;
+    // Remember any pre-existing selection so a stale one cannot veto this tap.
+    selectionTextAtDown = selectionText();
     setGestureState('TAP_PENDING', 'pointerdown');
     selectionSeen = false;
     clearTimeout(longPressTimer);
@@ -844,8 +851,10 @@
     clearTimeout(longPressTimer);
     const start = gesture;
     if (start?.pointerId === event.pointerId) gesture = null;
-    if (gestureState === 'SELECTION_MODE' || selectionSeen) {
-      // Long press / native selection: never open the word panel here.
+    const currentSelection = selectionText();
+    const ownsSelection = currentSelection && currentSelection !== selectionTextAtDown;
+    if (gestureState === 'SELECTION_MODE' || ownsSelection) {
+      // Long press / native selection created by this gesture: never open the word panel.
       enterSelectionMode('pointerup 时有选区');
       lowPriority(commitTrace());
       return;
@@ -890,7 +899,11 @@
   document.addEventListener('click', event => {
     if (inPopup(event)) return;
     if (isBlocked(event)) { hide(); return; }
-    if (gestureState === 'SELECTION_MODE' || selectionSeen || selectionActive()) return;
+    if (gestureState === 'SELECTION_MODE') return;
+    {
+      const currentSelection = selectionText();
+      if (currentSelection && currentSelection !== selectionTextAtDown) return;
+    }
     if (Date.now() < selectionHoldUntil) return;
     // Recover the interaction that just ended. pointerup publishes it even when the
     // gesture was rejected, so a failed classification no longer kills the fallback.
@@ -954,9 +967,13 @@
     if (host.style.display !== 'none' && lastAnchorScroll && moved(lastAnchorScroll)) hide();
   }, { capture: true, passive: true });
   document.addEventListener('contextmenu', () => { gesture = null; enterSelectionMode('contextmenu'); }, { capture: true, passive: true });
-  document.addEventListener('selectstart', () => { gesture = null; selectionSeen = true; enterSelectionMode('selectstart'); }, { capture: true, passive: true });
+  document.addEventListener('selectstart', () => {
+    // Some Android builds fire selectstart for a plain tap; only a real range counts.
+    setTimeout(() => { if (selectionText()) { selectionSeen = true; enterSelectionMode('selectstart'); } }, 40);
+  }, { capture: true, passive: true });
   document.addEventListener('selectionchange', () => {
-    if (selectionActive()) { selectionSeen = true; enterSelectionMode('selectionchange'); }
+    const current = selectionText();
+    if (current && current !== selectionTextAtDown) { selectionSeen = true; enterSelectionMode('selectionchange'); }
     else if (gestureState === 'SELECTION_MODE') {
       selectionHoldUntil = Date.now() + 400;
       setGestureState('IDLE', '选区已清除');
