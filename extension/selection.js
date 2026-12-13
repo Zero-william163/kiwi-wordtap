@@ -215,6 +215,20 @@
       // Tapping inside our own card must not clear it; tapping the page resets state.
       if (host.contains(event.target)) return;
     }
+    let lastPolledText = '';
+    const poll = setInterval(() => {
+      const selection = win.getSelection();
+      if (!selection || selection.isCollapsed) {
+        lastPolledText = '';
+        return;
+      }
+      const text = selection.toString().replace(/\s+/g, ' ').trim();
+      if (text && text !== lastPolledText) {
+        lastPolledText = text;
+        onSelectionChange();
+      }
+    }, 350);
+
     doc.addEventListener('selectionchange', onSelectionChange, { passive: true });
     win.addEventListener('scroll', onScroll, { passive: true, capture: true });
     win.addEventListener('resize', onScroll, { passive: true });
@@ -224,6 +238,7 @@
     return {
       destroy() {
         clear();
+        clearInterval(poll);
         doc.removeEventListener('selectionchange', onSelectionChange);
         win.removeEventListener('scroll', onScroll, { capture: true });
         win.removeEventListener('resize', onScroll);
