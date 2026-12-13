@@ -132,12 +132,12 @@
       delete state.delays.uncertainty; await close();
     }],
     ['外部释义以纯文字呈现，不执行 HTML', async () => {
-      const target = document.getElementById('probe-a'); await prepare(target);
-      state.overrides.uncertainty = { status: 'ok', source: 'online', mode: 'auto', entry: { word: 'uncertainty', translation: '<img src=x onerror="window.__unsafe=1"> & <script>alert(1)</script>' } };
+      const target = document.getElementById('cooperation-word'); await prepare(target);
+      state.overrides.cooperation = { status: 'ok', source: 'online', mode: 'auto', entry: { word: 'cooperation', translation: '<img src=x onerror="window.__unsafe=1"> & <script>alert(1)</script>' } };
       await tap(target); await waitText('<img');
       assert(!state.shadow.querySelector('img'), '把释义作为 HTML 插入');
       assert(!window.__unsafe, '执行了不可信 HTML');
-      delete state.overrides.uncertainty; await close();
+      delete state.overrides.cooperation; await close();
     }],
     ['关闭按钮与 Escape 能收起弹窗，慢请求不重新弹出', async () => {
       const target = document.getElementById('probe-a'); await prepare(target);
@@ -183,7 +183,7 @@
       }
     }],
     ['指针序列丢失（pointerup 没到达）后仍能点词', async () => {
-      const target = document.getElementById('resilience-word');
+      const target = document.getElementById('investment-word');
       await prepare(target);
       await close();
       // Two pointers that never report pointerup: the classic way a page leaves a
@@ -201,7 +201,7 @@
       dispatch(target, 'pointerup', coords);
       // A real browser still fires click after a tap whose pointer sequence was odd.
       target.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true, clientX: coords.x, clientY: coords.y }));
-      await waitText('恢复');
+      await waitText('投资');
       assert(visible(), '指针序列丢失后点词失效');
       assert(state.lookups.length > before, '没有发起查词');
       await close();

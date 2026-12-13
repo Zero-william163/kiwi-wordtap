@@ -220,6 +220,18 @@
         .catch(error => { throw classifyBackgroundError(error.message, word); });
     }
   }) : null;
+  const manager = globalThis.WordTapManager?.createDictionaryManager ? globalThis.WordTapManager.createDictionaryManager({
+    offlineLookup: word => (engine ? engine.lookup(word, { online: false }) : Promise.resolve({ status: 'error' })),
+    onlineLookup: async word => {
+      try {
+        const response = await askBackground({ type: 'wordtap:dict', word }, 12000);
+        return response.results || [];
+      } catch (error) {
+        return [{ id: 'online', label: '在线词典', status: 'error', message: classifyBackgroundError(error.message, word).message, groups: [] }];
+      }
+    },
+    getSettings: () => ({ offlineOnly: settings.mode === 'offline', mode: settings.mode })
+  }) : null;
   log('info', engine ? 'dictionary manager initialized' : 'dictionary manager unavailable');
 
   async function requestLookup(word, online) {
@@ -259,10 +271,22 @@
     .definition .english{margin-top:6px;color:#3b4a63;font-size:14px;white-space:pre-wrap}
     .testline{font-size:14px;margin:2px 0}.testline b{font-weight:700}
     .notice{font-size:12px;color:#7a879e;white-space:pre-wrap;margin-top:10px}
+    .tabs{display:flex;gap:6px;overflow-x:auto;margin:4px 0 8px;padding-bottom:2px;scrollbar-width:none}
+    .tabs button{flex:none;border:1px solid #d6e0f2;background:transparent;color:#4a6bd8;border-radius:999px;padding:5px 10px;font:600 12px system-ui;cursor:pointer}
+    .tabs button[aria-selected="true"]{background:#e8efff;border-color:#b9cdf5}
+    .section{border-top:1px dashed #e2e9f6;padding-top:8px;margin-top:8px}
+    .section:first-child{border-top:0;padding-top:0;margin-top:0}
+    .source-head{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#4a6bd8;font-weight:700;margin-bottom:4px}
+    .source-head .state{color:#8794a8;font-weight:600}
+    .pos{font-size:12px;color:#7a879e;margin:4px 0 0}
+    .def{margin:2px 0;padding-left:10px;text-indent:-10px}
+    .ex{font-size:12px;color:#6c7a90;margin:2px 0 6px 10px}
+    .merriam-ok{font-size:12px}
+    .empty{color:#8794a8;font-size:13px}
     .actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;padding-top:10px;border-top:1px solid #e6ecf7}
     .actions button{border:1px solid #d6e0f2;background:#f6f9ff;color:#28406d;border-radius:9px;padding:8px 12px;min-height:40px;font:600 13px system-ui;cursor:pointer}
     .actions button:hover{background:#eaf1ff}.actions button[hidden]{display:none}
-    @media (prefers-color-scheme:dark){.panel{background:#151f31;color:#eaf1ff;border-color:#26344c}.phonetic{color:#9fb0c9}.close{color:#9fb0c9}.close:hover{background:#1e2b41}.definition .english{color:#bccbe0}.notice{color:#93a3ba}.actions{border-top-color:#26344c}.actions button{background:#1b2740;border-color:#2c3d5b;color:#dbe7ff}.actions button:hover{background:#22314e}.source{color:#8fb0ff}}
+    @media (prefers-color-scheme:dark){.panel{background:#151f31;color:#eaf1ff;border-color:#26344c}.phonetic{color:#9fb0c9}.tabs button{color:#8fb0ff;border-color:#2c3d5b}.section{border-top-color:#26344c}.source-head{color:#8fb0ff}.pos,.empty{color:#93a3ba}.close{color:#9fb0c9}.close:hover{background:#1e2b41}.definition .english{color:#bccbe0}.notice{color:#93a3ba}.actions{border-top-color:#26344c}.actions button{background:#1b2740;border-color:#2c3d5b;color:#dbe7ff}.actions button:hover{background:#22314e}.source{color:#8fb0ff}}
   `;
   const panel = el('section', 'panel');
   panel.setAttribute('role', 'dialog');
@@ -288,7 +312,9 @@
   ukButton.setAttribute('aria-label', '播放英式英语发音');
   usButton.setAttribute('aria-label', '播放美式英语发音');
   actions.append(ukButton, usButton, favoriteButton, onlineButton, settingsButton);
-  panel.append(heading, source, definition, notice, actions);
+  const tabs = el('div', 'tabs');
+  tabs.hidden = true;
+  panel.append(heading, source, tabs, definition, notice, actions);
   shadow.append(style, panel);
   (document.body || document.documentElement).append(host);
   const speech = typeof window !== 'undefined' ? window.speechSynthesis : null;
@@ -430,44 +456,104 @@
     notice.textContent = '能看到这张卡片，说明点击识别、脚本注入和弹窗渲染都正常。';
   }
   const state = { entry: null };
-  function renderResult(result, word, options = {}) {
-    const entry = result.entry || {};
-    const matched = result.matched && result.matched !== word ? result.matched : '';
-    const shown = options.raw || word;
+  function firstDefinitionText(result) {
+    for (const source of result.sources || []) {
+      for (const group of source.groups || []) {
+        const item = (group.definitions || [])[0];
+        if (item && item.definition) return String(item.definition).slice(0, 300);
+      }
+    }
+    return '';
+  }
+  function sourceStateText(source) {
+    if (source.status === 'ok') return `${(source.groups || []).length} 组释义`;
+    if (source.status === 'skipped') return '未配置';
+    if (source.status === 'miss') return '未收录';
+    return '请求失败';
+  }
+  function renderSections(result, activeId) {
+    const nodes = [];
+    for (const source of result.sources || []) {
+      if (activeId !== 'all' && source.id !== activeId) continue;
+      const section = el('section', 'section');
+      const head = el('div', 'source-head');
+      head.append(el('span', '', source.label));
+      head.append(el('span', 'state', sourceStateText(source)));
+      section.append(head);
+      if (source.status === 'ok') {
+        for (const group of (source.groups || []).slice(0, 4)) {
+          if (group.partOfSpeech) section.append(el('div', 'pos', group.partOfSpeech));
+          (group.definitions || []).slice(0, 6).forEach((item, index) => {
+            section.append(el('div', 'def', `${index + 1}. ${item.definition}`));
+            if (item.example) section.append(el('div', 'ex', item.example));
+          });
+        }
+      } else {
+        section.append(el('div', 'empty', source.message || '没有结果'));
+      }
+      nodes.push(section);
+    }
+    if (!nodes.length) nodes.push(el('div', 'empty', '这个来源还没有结果'));
+    definition.replaceChildren(...nodes);
+  }
+  let lastManagerResult = null;
+  function renderTabs(result) {
+    const available = (result.sources || []).filter(source => source.status === 'ok' || source.status === 'error' || source.status === 'miss' || source.status === 'skipped');
+    if (!available.length) { tabs.hidden = true; tabs.replaceChildren(); return; }
+    const entries = [{ id: 'all', label: '全部' }].concat(available.map(source => ({ id: source.id, label: source.label })));
+    tabs.hidden = false;
+    tabs.replaceChildren(...entries.map((entry, index) => {
+      const button = el('button', '', entry.label);
+      button.type = 'button';
+      button.setAttribute('role', 'tab');
+      button.setAttribute('aria-selected', index === 0 ? 'true' : 'false');
+      button.addEventListener('click', () => {
+        [...tabs.querySelectorAll('button')].forEach(node => node.setAttribute('aria-selected', node === button ? 'true' : 'false'));
+        if (lastManagerResult) renderSections(lastManagerResult, entry.id);
+      });
+      return button;
+    }));
+  }
+  function renderManager(result, display, options) {
+    // Defensive: a legacy single-source result still renders instead of throwing.
+    if (!result.sources && result.entry) {
+      result = { word: result.word, matched: result.matched || result.word, status: 'ok',
+        phonetics: { generic: result.entry.phonetic || '', uk: '', us: '' }, audio: {},
+        sources: [{ id: 'ecdict', label: 'ECDICT', status: 'ok',
+          groups: [{ partOfSpeech: '', definitions: String(result.entry.translation || '').split('\n').map(line => ({ definition: line, example: '' })) }] }] };
+    }
+    lastManagerResult = result;
+    const shown = display || result.word || '';
+    const matched = result.matched && result.matched !== result.word ? result.matched : '';
     wordNode.textContent = matched ? `${shown} → ${matched}` : shown;
-    const ukPhonetic = entry.ukPhonetic || '';
-    const usPhonetic = entry.usPhonetic || '';
-    const generic = entry.phonetic || '';
-    if (ukPhonetic || usPhonetic) {
-      phonetic.textContent = [ukPhonetic ? `英 /${ukPhonetic}/` : '', usPhonetic ? `美 /${usPhonetic}/` : ''].filter(Boolean).join('　');
-    } else {
-      phonetic.textContent = generic ? `/${generic}/（通用音标）` : '';
-    }
-    const parts = [el('div', '', entry.translation || '词典没有提供释义。')];
-    if (result.source === 'both' && result.onlineEntry?.translation) {
-      parts.push(el('div', 'english', `在线参考：${result.onlineEntry.translation}`));
-    }
-    definition.replaceChildren(...parts);
-    const labels = {
-      offline: '离线词典 · ECDICT',
-      online: '有道词典 · 在线',
-      both: '离线词典 + 有道词典'
-    };
-    source.textContent = labels[result.source] || '词典';
-    const hints = [result.notice];
-    if (result.source === 'online' || result.source === 'both') hints.push('在线条目来自有道词典，可能与该词在此处的用法不完全一致。');
+    const uk = result.phonetics?.uk || '', us = result.phonetics?.us || '', generic = result.phonetics?.generic || '';
+    phonetic.textContent = (uk || us)
+      ? [uk ? `英 /${uk}/` : '', us ? `美 /${us}/` : ''].filter(Boolean).join('　')
+      : (generic ? `/${generic}/（通用音标）` : '');
+    const okSources = (result.sources || []).filter(source => source.status === 'ok' && (source.groups || []).length);
+    source.textContent = okSources.length ? okSources.map(item => item.label).join(' · ') : '未收录';
+    renderTabs(result);
+    renderSections(result, 'all');
+    const hints = [];
     if (options.count > 1) hints.push(`选中了 ${options.count} 个词，这里显示第一个词。`);
     if (options.origin === 'link') hints.push('这个词是链接文字：单指点词不影响原链接跳转。');
-    if (options.proper && result.source === 'offline') hints.push('这个词首字母大写，可能是人名或专有名词；词典只给词义，不提供人物资料。');
+    if (options.proper && !okSources.length) {
+      hints.push(`「${shown}」首字母大写，可能是人名或专有名词；词典不提供人物资料，也不会编造。`);
+    }
+    if (!okSources.length) hints.push('各来源都没有释义。可点「重试联网」或稍后再试。');
     hints.push('滑动文章、轻点空白或按 Esc 收起');
     notice.textContent = hints.filter(Boolean).join('\n');
-    const canOnline = result.mode !== 'offline' && result.source !== 'online' && result.source !== 'both';
+    const canOnline = settings.mode !== 'offline';
     onlineButton.hidden = !canOnline;
-    onlineButton.textContent = '联网补充';
+    onlineButton.textContent = '重新查询';
     onlineButton.disabled = false;
-    favoriteButton.textContent = favorites[word] ? '已收藏' : '收藏';
-    favoriteButton.disabled = false;
-    state.entry = { word, phonetic: entry.phonetic || '', translation: entry.translation || '', source: result.source || '', matched: matched || word };
+    const key = result.word || shown;
+    favoriteButton.textContent = favorites[key] ? '已收藏' : '收藏';
+    favoriteButton.disabled = !okSources.length;
+    state.entry = {
+      word: key, phonetic: uk || generic, translation: firstDefinitionText(result),
+      source: okSources.map(item => item.label).join(', '), matched: matched || key
+    };
   }
 
   async function lookup(word, anchor, online = false, options = {}) {
@@ -498,29 +584,24 @@
     log('info', online ? 'online lookup started' : 'offline lookup started', word);
     const started = Date.now();
     try {
-      const result = await requestLookup(word, online);
+      const result = manager
+        ? await manager.lookup(word, { fresh: options.fresh === true })
+        : await requestLookup(word, online);
       if (request !== sequence) { log('info', 'stale result ignored', word); return; }
+      renderManager(result, display, options);
+      const okLabels = (result.sources || []).filter(source => source.status === 'ok').map(source => source.label);
       if (result.status === 'ok') {
-        renderResult(result, word, options);
-        log('info', 'dictionary result received', { word, source: result.source, ms: Date.now() - started });
-        lowPriority(pushHistory({ word, translation: (result.entry && result.entry.translation) || '', source: result.source || '', phonetic: (result.entry && result.entry.phonetic) || '' }));
-        if (trace) step('L 弹窗已显示', popupVisible(), { source: result.source, ms: Date.now() - started });
+        log('info', 'dictionary result received', { word, sources: okLabels, ms: Date.now() - started });
+        const firstDefinition = firstDefinitionText(result);
+        lowPriority(pushHistory({ word, translation: firstDefinition, source: okLabels.join(', '), phonetic: result.phonetics?.generic || '' }));
+        if (trace) step('L 弹窗已显示', popupVisible(), { sources: okLabels.join(','), ms: Date.now() - started });
       } else {
-        const properMiss = result.status === 'miss' && proper;
-        source.textContent = result.status === 'miss' ? '词典未收录' : '暂时没有查到';
-        definition.textContent = properMiss
-          ? `「${display}」看起来是人名或专有名词，词典不对这类词提供释义，也不会编造人物资料。`
-          : (result.message || '请稍后再试');
-        if (proper && !properMiss) {
-          definition.textContent += `\n「${display}」首字母大写，看起来是人名或专有名词；词典不提供人物资料。`;
-        }
-        notice.textContent = '滑动文章或轻点空白处即可收起';
-        onlineButton.hidden = result.mode === 'offline';
-        onlineButton.textContent = result.status === 'miss' ? '联网补充' : '重试联网';
+        onlineButton.hidden = settings.mode === 'offline';
+        onlineButton.textContent = '重试联网';
         onlineButton.disabled = false;
         favoriteButton.disabled = true;
-        if (trace) step('L 弹窗已显示（无词条）', popupVisible(), result.message || result.status);
-        log(result.status === 'miss' ? 'info' : 'error', 'lookup finished without entry', { word, status: result.status, message: result.message });
+        if (trace) step('L 弹窗已显示（无词条）', popupVisible(), okLabels.join(',') || '无来源');
+        log('info', 'lookup finished without entry', { word, sources: okLabels });
       }
     } catch (error) {
       if (request !== sequence) return;
@@ -793,8 +874,8 @@
     onlineButton.disabled = true;
     onlineButton.textContent = '正在联网…';
     try {
-      await lookup(lastWord, lastAnchor, true, {
-        origin: 'online-button', raw: lastRaw, proper: Core.isProperNoun(lastRaw)
+      await lookup(lastWord, lastAnchor, false, {
+        origin: 'online-button', raw: lastRaw, proper: Core.isProperNoun(lastRaw), fresh: true
       });
     } finally {
       onlineButton.disabled = false;
@@ -812,6 +893,30 @@
       catch (error) { notice.textContent = error.message; }
     }
   });
+
+  /* Native selection translation: reads the browser's own selection and only adds a
+     card. It never prevents the default behaviour or clears the range. */
+  const selectionTranslator = globalThis.WordTapSelection?.createSelectionTranslator ? globalThis.WordTapSelection.createSelectionTranslator({
+    document, window,
+    getSettings: () => ({
+      selectionMode: settings.selectionMode,
+      selectionDelay: settings.selectionDelay,
+      translateSelection: settings.translateSelection
+    }),
+    translate: async text => {
+      try {
+        const response = await askBackground({ type: 'wordtap:translate', text, target: settings.targetLang || 'zh-CN' }, 20000);
+        if (!response || response.status === 'error') throw new Error(response?.message || '翻译失败');
+        return { status: 'ok', text: response.text, provider: response.provider };
+      } catch (error) {
+        return { status: 'error', message: classifyBackgroundError(error.message, text.slice(0, 20)).message };
+      }
+    },
+    lookupWord: (word, rect) => {
+      const anchor = rect || lastAnchor || { left: 8, top: 8, right: 8, bottom: 8 };
+      lookup(word, { left: anchor.left, top: anchor.top, right: anchor.right, bottom: anchor.bottom }, false, { origin: 'selection' });
+    }
+  }) : null;
 
   // One heartbeat per page so the diagnostics page can prove the script really injected.
   storageSet({ lastInjection: { at: Date.now(), href: location.href.slice(0, 200), version: VERSION } }).catch(() => {});

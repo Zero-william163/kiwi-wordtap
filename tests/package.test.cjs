@@ -10,7 +10,13 @@ test('MV3 manifest ships only necessary permissions and all entry files exist', 
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json')));
   assert.equal(manifest.manifest_version, 3);
   assert.deepEqual(manifest.permissions, ['storage']);
-  assert.deepEqual(manifest.host_permissions, ['https://dict.youdao.com/*']);
+  assert.deepEqual(manifest.host_permissions, [
+    'https://dict.youdao.com/*',
+    'https://api.dictionaryapi.dev/*',
+    'https://en.wiktionary.org/*',
+    'https://dictionaryapi.com/*',
+    'https://api.mymemory.translated.net/*'
+  ]);
   const files = [manifest.background.service_worker, manifest.action.default_popup, manifest.options_ui.page,
     ...manifest.content_scripts.flatMap(script => script.js), ...Object.values(manifest.icons)];
   for (const file of files) assert.ok(fs.existsSync(path.join(root, file)), `Missing ${file}`);
@@ -23,6 +29,8 @@ test('MV3 manifest ships only necessary permissions and all entry files exist', 
   assert.ok(!manifest.content_scripts[0].js.includes('online.js'), 'the page must never fetch the dictionary site itself');
   assert.ok(manifest.content_scripts[0].js.includes('voice-manager.js'), 'pronunciation needs the voice manager');
   assert.ok(manifest.content_scripts[0].js.includes('audio-provider.js'), 'online pronunciation needs the audio provider');
+  assert.ok(manifest.content_scripts[0].js.includes('dictionary-manager.js'));
+  assert.ok(manifest.content_scripts[0].js.includes('selection.js'));
   assert.match(fs.readFileSync(path.join(root, 'background.js'), 'utf8'), /online\.js/, 'background must load the provider');
   assert.ok(!manifest.content_scripts[0].js.includes('background.js'));
 });

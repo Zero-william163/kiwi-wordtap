@@ -16,7 +16,7 @@ def manifest2(original):
     manifest['name'] += '（MV2 兼容版）'
     manifest['permissions'] = original['permissions'] + original['host_permissions']
     del manifest['host_permissions']
-    manifest['background'] = {'scripts': ['core.js', 'engine.js', 'online.js', 'background.js'], 'persistent': False}
+    manifest['background'] = {'scripts': ['core.js', 'engine.js', 'online.js', 'online-dictionaries.js', 'background.js'], 'persistent': False}
     manifest['browser_action'] = manifest.pop('action')
     manifest['content_security_policy'] = original['content_security_policy']['extension_pages']
     # MV3 exposes resources as {"resources": [...], "matches": [...]}; MV2 uses a flat string list.

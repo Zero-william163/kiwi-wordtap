@@ -2,9 +2,9 @@
 
 ## 直接下载
 
-- 主包（Manifest V3）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.4.1.zip>
-- Kiwi 兼容包（Manifest V2）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.4.1-mv2.zip>
-- 自查包（排查“点了没反应”）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-1.4.1-diag-mv2.zip>
+- 主包（Manifest V3）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-2.0.0.zip>
+- Kiwi 兼容包（Manifest V2）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-2.0.0-mv2.zip>
+- 自查包（排查“点了没反应”）：<https://github.com/Zero-william163/kiwi-wordtap/raw/main/dist/kiwi-wordtap-2.0.0-diag-mv2.zip>
 
 SHA-256 见 [dist/SHA256SUMS.txt](dist/SHA256SUMS.txt)。
 
@@ -73,6 +73,19 @@ SHA-256 见 [dist/SHA256SUMS.txt](dist/SHA256SUMS.txt)。
 - 本扩展只读指针事件（capture + passive），不 `preventDefault` / `stopPropagation`，不捕获指针、不清除选区、不改写正文，可与 Bypass Paywalls、广告拦截、字幕翻译共存。
 - 唯一会互相干扰的情况：别的扩展在正文上盖了**固定定位且自身含文字**的浮层，点击命中该层。自查包会点名是哪个元素。
 - 不要同时保留两份「点词」，后注入的那份会因为弹窗元素已存在而退出。
+
+## 2.0.0：多词典聚合 + 原生划词翻译
+
+**多词典**：ECDICT（离线）+ Free Dictionary + Wiktionary + 有道 + Merriam-Webster + Collins（需 Key）。各来源独立请求、独立显示，某个来源失败不会影响其它来源；每条释义都标注来源，冲突时并列展示，不做“合并成一段”的处理。弹窗顶部可按来源切换（全部 / ECDICT / 有道 / …）。
+
+**划词翻译**：长按正文使用**浏览器原生**选词手柄，插件只读取选区（不创建手柄、不 `preventDefault`、不清除选区）。拖动过程中 `selectionchange` 频繁触发，只在停止 0.5 秒后查询一次，并用请求 ID 防止旧结果覆盖新结果。单个单词 → 多词典弹窗；短语/整句/段落 → 机器翻译卡片（明确标注来源）。超过 5000 字符时提示缩短选区，不偷偷截断。
+
+**设置页**新增「划词翻译」和「词典来源」：自动/手动模式、延迟 300–1500ms、各词典开关、MW/Collins Key。
+
+已知限制：
+- 句子翻译使用 MyMemory 免费接口，**每日额度很小（约 5000 字符/IP）**，用尽后卡片会提示额度用完并可重试；此时单词词典查询完全不受影响。
+- Merriam-Webster / Collins 需要各自授权；未配置时显示“未配置”，不会伪装成功。
+- Collins 没有公开 API，只保留适配位。
 
 ## 1.4.1：修「联网补充」点了没反应
 

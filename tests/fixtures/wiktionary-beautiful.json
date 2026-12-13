@@ -1,0 +1,106 @@
+{
+ "en": [
+  {
+   "partOfSpeech": "Adjective",
+   "language": "English",
+   "definitions": [
+    {
+     "definition": "Possessing <a rel=\"mw:WikiLink\" href=\"/wiki/beauty\" title=\"beauty\">beauty</a>, impressing the <a rel=\"mw:WikiLink\" href=\"/wiki/eye\" title=\"eye\">eye</a>; <a rel=\"mw:WikiLink\" href=\"/wiki/attractive\" title=\"attractive\">attractive</a>. <style data-mw-deduplicate=\"TemplateStyles:r90144991\" typeof=\"mw:Extension/templatestyles mw:Transclusion\" about=\"#mwt17\">.mw-parser-output .defdate{font-size:smaller}</style>",
+     "parsedExamples": [
+      {
+       "example": "Anyone who has ever met her thought she was absolutely <b>beautiful</b>."
+      },
+      {
+       "example": "There's a <b>beautiful</b> lake by the town."
+      },
+      {
+       "example": "the house <b>beautiful</b>"
+      }
+     ],
+     "examples": [
+      "Anyone who has ever met her thought she was absolutely <b>beautiful</b>.",
+      "There's a <b>beautiful</b> lake by the town.",
+      "the house <b>beautiful</b>"
+     ]
+    },
+    {
+     "definition": "<span class=\"use-with-mention\" about=\"#mwt25\" typeof=\"mw:Transclusion\">Used emphatically or ironically, after the noun it qualifies.</span> <link rel=\"mw-deduplicated-inline-style\" href=\"mw-data:TemplateStyles:r90144991\" about=\"#mwt26\" typeof=\"mw:Extension/templatestyles mw:Transclusion\">",
+     "parsedExamples": [
+      {
+       "example": "the house <b>beautiful</b>"
+      }
+     ],
+     "examples": [
+      "the house <b>beautiful</b>"
+     ]
+    },
+    {
+     "definition": "That one <a rel=\"mw:WikiLink\" href=\"/wiki/like\" title=\"like\">likes</a> very much.",
+     "parsedExamples": [
+      {
+       "example": "He was a <b>beautiful</b> person<span typeof=\"mw:Entity\">;</span> he would drop everything to help you."
+      },
+      {
+       "example": "You've done a <b>beautiful</b> thing today."
+      }
+     ],
+     "examples": [
+      "He was a <b>beautiful</b> person<span typeof=\"mw:Entity\">;</span> he would drop everything to help you.",
+      "You've done a <b>beautiful</b> thing today."
+     ]
+    },
+    {
+     "definition": "Affording <a rel=\"mw:WikiLink\" href=\"/wiki/pleasure\" title=\"pleasure\">pleasure</a> to any of the <a rel=\"mw:WikiLink\" href=\"/wiki/sense\" title=\"sense\">senses</a>, especially that of <a rel=\"mw:WikiLink\" href=\"/wiki/hearing\" title=\"hearing\">hearing</a>; <a rel=\"mw:WikiLink\" href=\"/wiki/delightful\" title=\"delightful\">delightful</a>. <link rel=\"mw-deduplicated-inline-style\" href=\"mw-data:TemplateStyles:r90144991\" about=\"#mwt31\" typeof=\"mw:Extension/templatestyles mw:Transclusion\">",
+     "parsedExamples": [
+      {
+       "example": "Beethoven's most <b>beautiful</b> sonata"
+      },
+      {
+       "example": "It's <b>beautiful</b> outside, let's go for a walk."
+      },
+      {
+       "example": "These carnations smell <b>beautiful</b> but those daffodils smell funny."
+      }
+     ],
+     "examples": [
+      "Beethoven's most <b>beautiful</b> sonata",
+      "It's <b>beautiful</b> outside, let's go for a walk.",
+      "These carnations smell <b>beautiful</b> but those daffodils smell funny."
+     ]
+    },
+    {
+     "definition": "Impressing with <a rel=\"mw:WikiLink\" href=\"/wiki/charm\" title=\"charm\">charm</a> in an <a rel=\"mw:WikiLink\" href=\"/wiki/intellectual\" title=\"intellectual\">intellectual</a> or <a rel=\"mw:WikiLink\" href=\"/wiki/moral\" title=\"moral\">moral</a> way, through inherent <a rel=\"mw:WikiLink\" href=\"/wiki/suitability\" title=\"suitability\">suitability</a> or <a rel=\"mw:WikiLink\" href=\"/wiki/elegance\" title=\"elegance\">elegance</a>. <link rel=\"mw-deduplicated-inline-style\" href=\"mw-data:TemplateStyles:r90144991\" about=\"#mwt36\" typeof=\"mw:Extension/templatestyles mw:Transclusion\">",
+     "parsedExamples": [
+      {
+       "example": "The skater performed a <b>beautiful</b> <a rel=\"mw:WikiLink\" href=\"/wiki/axel#English\" title=\"axel\">axel</a>."
+      }
+     ],
+     "examples": [
+      "The skater performed a <b>beautiful</b> <a rel=\"mw:WikiLink\" href=\"/wiki/axel#English\" title=\"axel\">axel</a>."
+     ]
+    }
+   ]
+  },
+  {
+   "partOfSpeech": "Noun",
+   "language": "English",
+   "definitions": [
+    {
+     "definition": "Someone who is beautiful. Can be used as a term of address.",
+     "parsedExamples": [
+      {
+       "example": "The man was faithful to his wife, ignoring the many blonde <b>beautifuls</b> who surrounded him wherever he went."
+      },
+      {
+       "example": "Hey, <b>beautiful<span typeof=\"mw:Entity\">!</span></b>"
+      }
+     ],
+     "examples": [
+      "The man was faithful to his wife, ignoring the many blonde <b>beautifuls</b> who surrounded him wherever he went.",
+      "Hey, <b>beautiful<span typeof=\"mw:Entity\">!</span></b>"
+     ]
+    }
+   ]
+  }
+ ]
+}

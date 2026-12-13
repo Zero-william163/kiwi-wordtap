@@ -20,6 +20,7 @@
   const radios = [...document.querySelectorAll('input[name="mode"]')];
   const linkWords = $('opt-linkwords'), debug = $('opt-debug'), testCard = $('opt-testcard');
   const sourceRadios = [...document.querySelectorAll('input[name="voice-source"]')];
+  const selectionRadios = [...document.querySelectorAll('input[name="selection-mode"]')];
 
   const timeText = ms => {
     if (!ms) return '暂无';
@@ -39,6 +40,15 @@
     testCard.checked = settings.testCard;
     sourceRadios.forEach(radio => { radio.checked = radio.value === settings.voiceSource; });
     $('local-voice-settings').hidden = settings.voiceSource !== 'local';
+    selectionRadios.forEach(radio => { radio.checked = radio.value === settings.selectionMode; });
+    $('selection-delay').value = String(settings.selectionDelay);
+    $('delay-value').textContent = String(settings.selectionDelay);
+    for (const id of ['freeDictionary', 'wiktionary', 'youdao', 'merriam', 'collins']) {
+      const box = document.getElementById('src-' + id);
+      if (box) box.checked = settings.dictionarySources.includes(id);
+    }
+    $('key-merriam').value = settings.merriamKey || '';
+    $('key-collins').value = settings.collinsKey || '';
     status.textContent = '设置已就绪';
   }
   function save(patch) {
@@ -344,6 +354,20 @@
   debug.addEventListener('change', () => save({ debug: debug.checked }));
   testCard.addEventListener('change', () => save({ testCard: testCard.checked }));
   sourceRadios.forEach(radio => radio.addEventListener('change', () => { if (radio.checked) save({ voiceSource: radio.value }); }));
+  selectionRadios.forEach(radio => radio.addEventListener('change', () => { if (radio.checked) save({ selectionMode: radio.value }); }));
+  $('selection-delay').addEventListener('input', () => { $('delay-value').textContent = $('selection-delay').value; });
+  $('selection-delay').addEventListener('change', () => save({ selectionDelay: Number($('selection-delay').value) }));
+  for (const id of ['freeDictionary', 'wiktionary', 'youdao', 'merriam', 'collins']) {
+    const box = document.getElementById('src-' + id);
+    if (!box) continue;
+    box.addEventListener('change', () => {
+      const next = new Set(settings.dictionarySources);
+      if (box.checked) next.add(id); else next.delete(id);
+      save({ dictionarySources: [...next] });
+    });
+  }
+  $('key-merriam').addEventListener('change', () => save({ merriamKey: $('key-merriam').value.trim() }));
+  $('key-collins').addEventListener('change', () => save({ collinsKey: $('key-collins').value.trim() }));
   $('clear-cache').addEventListener('click', () => {
     chrome.storage.local.remove('onlineCache', () => {
       $('cache-status').textContent = chrome.runtime.lastError ? '清除失败，请重试。' : '已清除联网缓存，离线词典不受影响。';

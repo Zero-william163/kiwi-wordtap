@@ -15,6 +15,25 @@
 <label class="toggle"><input type="checkbox" id="opt-debug"><span><strong>调试日志</strong><small>在控制台输出 [Translator] 日志，并记录到本页「诊断」。排查点词无反应时打开。</small></span></label>
 <p class="hint">单击、双击、鼠标拖选、键盘选词、手指轻点都会进入同一个查询入口；长按仍保留浏览器原生选字菜单。</p></section>
 
+<section><h2>划词翻译</h2>
+<p class="hint">长按正文，用浏览器原生的选词手柄选择文字；停止拖动约 0.5 秒后查询。插件只读取选区，不改动选区或手柄。</p>
+<label class="radio"><input type="radio" name="selection-mode" value="auto"><span><strong>自动翻译</strong><small>选区稳定后立即查询。推荐。</small></span></label>
+<label class="radio"><input type="radio" name="selection-mode" value="manual"><span><strong>手动翻译</strong><small>选中后先显示「翻译 / 查词 / 复制」小工具栏。</small></span></label>
+<label class="field"><span>自动翻译延迟 <output id="delay-value">500</output> 毫秒</span><input id="selection-delay" type="range" min="300" max="1500" step="50"></label>
+<p class="hint">单选一个单词 → 多词典释义；短语 / 整句 / 段落 → 机器翻译（会明确标注来源）。单个选区上限 5000 字符。</p>
+</section>
+
+<section><h2>词典来源</h2>
+<p class="hint">各词典独立查询、独立显示；某个来源失败不会影响其它来源。ECDICT 离线词典始终可用。</p>
+<label class="toggle"><input type="checkbox" id="src-freeDictionary"><span><strong>Free Dictionary</strong><small>英英释义、音标、UK/US 音频。免 Key。</small></span></label>
+<label class="toggle"><input type="checkbox" id="src-wiktionary"><span><strong>Wiktionary</strong><small>维基词典结构化释义、词性、例句。免 Key。</small></span></label>
+<label class="toggle"><input type="checkbox" id="src-youdao"><span><strong>有道</strong><small>中文释义与音标（公开查询接口，非官方商业 API）。</small></span></label>
+<label class="toggle"><input type="checkbox" id="src-merriam"><span><strong>Merriam-Webster</strong><small>需要你在 dictionaryapi.com 申请 Key。</small></span></label>
+<label class="field"><span>Merriam-Webster API Key</span><input id="key-merriam" type="text" autocomplete="off" spellcheck="false" placeholder="留空则不启用"></label>
+<label class="toggle"><input type="checkbox" id="src-collins"><span><strong>Collins</strong><small>Collins 没有公开接口，需官方授权端点；未授权时显示“未配置”，不会伪装成功。</small></span></label>
+<label class="field"><span>Collins 访问 Key</span><input id="key-collins" type="text" autocomplete="off" spellcheck="false" placeholder="留空则不启用"></label>
+</section>
+
 <section><h2>发音设置</h2>
 <p id="voice-status" class="hint" role="status" aria-live="polite">正在检查设备语音…</p>
 <div class="field"><span>发音来源</span>

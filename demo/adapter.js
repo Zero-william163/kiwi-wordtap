@@ -16,7 +16,9 @@
     const shadow = originalAttach.call(this, options);
     if (this.id === 'wordtap-dictionary-popup') {
       state.shadow = shadow;
-      Element.prototype.attachShadow = originalAttach;
+    }
+    if (this.id === 'wordtap-selection-card') {
+      state.selectionShadow = shadow;
     }
     return shadow;
   };
@@ -77,6 +79,17 @@
         if (message.type === 'wordtap:settings') {
           document.getElementById('demo-mode').scrollIntoView({ block: 'center' });
           callback({ ok: true }); return;
+        }
+        if (message.type === 'wordtap:dict' || message.type === 'wordtap:translate') {
+          if (backgroundDead) {
+            window.chrome.runtime.lastError = { message: 'Could not establish connection. Receiving end does not exist.' };
+            setTimeout(() => { try { callback && callback(undefined); } finally { window.chrome.runtime.lastError = undefined; } }, 20);
+            return;
+          }
+          callback(message.type === 'wordtap:dict'
+            ? { status: 'ok', results: [] }
+            : { status: 'error', message: '演示页不提供在线翻译' });
+          return;
         }
         if (message.type === 'wordtap:online') {
           fetchOnline(message.word).then(json => callback(json), error => callback({ status: 'error', message: error.message }));

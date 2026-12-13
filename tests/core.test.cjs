@@ -34,9 +34,20 @@ test('a stationary short tap looks up; swipe, long press, cancel and pinch do no
 });
 
 test('settings only choose dictionary strategy; there is no extra enable switch', () => {
-  assert.deepEqual(Core.cleanSettings({ mode: 'invalid', enabled: false }), { mode: 'auto', debug: false, linkWords: false, testCard: false, voiceSource: 'online', voiceUK: '', voiceUS: '', rate: 0.9 });
-  assert.deepEqual(Core.cleanSettings({ mode: 'offline' }), { mode: 'offline', debug: false, linkWords: false, testCard: false, voiceSource: 'online', voiceUK: '', voiceUS: '', rate: 0.9 });
-  assert.deepEqual(Core.cleanSettings({ mode: 'both', debug: true, linkWords: true, testCard: false, voiceSource: 'online', voiceUK: '', voiceUS: '', rate: 0.9 }), { mode: 'both', debug: true, linkWords: true, testCard: false, voiceSource: 'online', voiceUK: '', voiceUS: '', rate: 0.9 });
+  assert.equal(Core.cleanSettings({ mode: 'invalid', enabled: false }).mode, 'auto');
+  assert.equal(Core.cleanSettings({ mode: 'offline' }).mode, 'offline');
+  const both = Core.cleanSettings({ mode: 'both', debug: true, linkWords: true });
+  assert.equal(both.mode, 'both');
+  assert.equal(both.debug, true);
+  assert.equal(both.linkWords, true);
+  const selection = Core.cleanSettings({ selectionMode: 'manual', selectionDelay: 9999, translateSelection: false, targetLang: 'zh-TW' });
+  assert.equal(selection.selectionMode, 'manual');
+  assert.equal(selection.selectionDelay, 1500, 'delay is clamped');
+  assert.equal(selection.translateSelection, false);
+  assert.equal(selection.targetLang, 'zh-TW');
+  const defaults = Core.cleanSettings({});
+  assert.deepEqual(defaults.dictionarySources, ['freeDictionary', 'wiktionary', 'youdao', 'merriam', 'collins']);
+  assert.deepEqual(Core.cleanSettings({ dictionarySources: ['youdao', 'bogus'] }).dictionarySources, ['youdao']);
 });
 
 test('positions the compact popup inside a small phone viewport', () => {

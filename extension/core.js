@@ -7,8 +7,12 @@
   'use strict';
   const DEFAULT_SETTINGS = Object.freeze({
     mode: 'auto', debug: false, linkWords: false, testCard: false,
-    voiceSource: 'online', voiceUK: '', voiceUS: '', rate: 0.9
+    voiceSource: 'online', voiceUK: '', voiceUS: '', rate: 0.9,
+    selectionMode: 'auto', selectionDelay: 500, translateSelection: true, targetLang: 'zh-CN',
+    dictionarySources: ['freeDictionary', 'wiktionary', 'youdao', 'merriam', 'collins'],
+    merriamKey: '', collinsKey: ''
   });
+  const DICT_SOURCES = ['freeDictionary', 'wiktionary', 'youdao', 'merriam', 'collins'];
   const RATE_MIN = 0.7, RATE_MAX = 1.2;
   function cleanRate(value) {
     const rate = Number(value);
@@ -88,6 +92,15 @@
       linkWords: input?.linkWords === true,
       testCard: input?.testCard === true,
       voiceSource: input?.voiceSource === 'local' ? 'local' : 'online',
+      selectionMode: input?.selectionMode === 'manual' ? 'manual' : 'auto',
+      selectionDelay: Math.min(1500, Math.max(300, Number.isFinite(Number(input?.selectionDelay)) ? Number(input.selectionDelay) : 500)),
+      translateSelection: input?.translateSelection !== false,
+      targetLang: typeof input?.targetLang === 'string' && input.targetLang ? input.targetLang : 'zh-CN',
+      dictionarySources: Array.isArray(input?.dictionarySources)
+        ? DICT_SOURCES.filter(id => input.dictionarySources.includes(id))
+        : DICT_SOURCES.slice(),
+      merriamKey: typeof input?.merriamKey === 'string' ? input.merriamKey : '',
+      collinsKey: typeof input?.collinsKey === 'string' ? input.collinsKey : '',
       voiceUK: typeof input?.voiceUK === 'string' ? input.voiceUK : '',
       voiceUS: typeof input?.voiceUS === 'string' ? input.voiceUS : '',
       rate: cleanRate(input?.rate)
