@@ -41,6 +41,9 @@
     style.textContent = `
       :host{color-scheme:light dark}
       *{box-sizing:border-box}
+      .card.dark{background:#0f1e33;color:#e9f0fb;border-color:#22334d;box-shadow:0 8px 24px #0008}
+      .card.dark .head,.card.dark .orig{color:#93a3ba}
+      .card.dark button{background:#16263c;border-color:#2c3d5b;color:#dbe7ff}
       .card{position:fixed;left:8px;right:8px;bottom:8px;z-index:2147483646;pointer-events:auto;
         font:14px/1.5 system-ui,-apple-system,"Noto Sans",sans-serif;background:#fff;color:#192840;
         border:1px solid #cfd9ed;border-radius:12px;box-shadow:0 8px 24px #15234230;
@@ -95,6 +98,7 @@
         shadow.append(card);
       }
       card.classList.toggle('compact', state.compact === true);
+      card.classList.toggle('dark', ((getSettings() || {}).theme || 'dark') !== 'classic');
       card.querySelector('.head').textContent = state.head || '';
       card.querySelector('.orig').textContent = state.text || '';
       const out = card.querySelector('.out');

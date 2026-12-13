@@ -658,6 +658,14 @@
     }
     definition.replaceChildren(...blocks);
 
+    // The source line must describe the finished result, never the loading state.
+    if (result.status === 'ok') {
+      source.textContent = '离线词典 · ECDICT';
+    } else if (result.status === 'miss') {
+      source.textContent = '离线未收录';
+    } else {
+      source.textContent = '暂时没有查到';
+    }
     const hints = [];
     if (options.count > 1) hints.push(`选中了 ${options.count} 个词，这里显示第一个词。`);
     if (options.proper) hints.push(`「${shown}」首字母大写，可能是人名或专有名词；词典不提供人物资料。`);
@@ -677,6 +685,16 @@
   function popupVisible() {
     return getComputedStyle(host).display !== 'none' && panel.getBoundingClientRect().height > 0;
   }
+
+  /* The source line must always describe the finished result; whatever set it while
+     loading (正在查词…) is overwritten here, after the panel has been rendered. */
+  const renderManagerInner = renderManager;
+  renderManager = function (result, display, options) {
+    renderManagerInner(result, display, options);
+    if (result.status === 'ok') source.textContent = '离线词典 · ECDICT';
+    else if (result.status === 'miss') source.textContent = '离线未收录';
+    else source.textContent = '暂时没有查到';
+  };
 
   async function lookup(word, anchor, online = false, options = {}) {
     txnLookedUp = true;
@@ -1053,7 +1071,7 @@
       scrollRestore = null;
       if (!payload || lookupLoading || selectionActive()) return;
       state.forceEdge = true;
-      renderEntry(payload.result, payload.display, payload.options);
+      renderManager(payload.result, payload.display, payload.options);
       state.forceEdge = false;
     }, 550);
   }, { capture: true, passive: true });
