@@ -52,7 +52,7 @@
 
       // One dictionary shows results at a time. Other dictionaries are never mixed in;
       // the offline dictionary only steps in when the chosen one has nothing.
-      if (chosen === 'ecdict') {
+      if (chosen === 'ecdict' || settings.offlineOnly === true) {
         sources.push(offlineSource);
       } else if (typeof onlineLookup === 'function' && settings.offlineOnly !== true) {
         let picked = null;

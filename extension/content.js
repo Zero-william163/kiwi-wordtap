@@ -255,7 +255,11 @@
         return [{ id: 'online', label: '在线词典', status: 'error', message: classifyBackgroundError(error.message, word).message, groups: [] }];
       }
     },
-    getSettings: () => ({ offlineOnly: settings.mode === 'offline', mode: settings.mode })
+    getSettings: () => ({
+      offlineOnly: settings.mode === 'offline' || navigator.onLine === false,
+      offlineBecauseOffline: navigator.onLine === false,
+      mode: settings.mode
+    })
   }) : null;
   log('info', engine ? 'dictionary manager initialized' : 'dictionary manager unavailable');
 
@@ -530,9 +534,35 @@
     if (!source) return { groups: [], source: null };
     return { groups: source.groups || [], source };
   }
+  // ECDICT packs a dozen senses into one string ("prep. 在…下；依靠…；在…期间").
+  // Brief mode must not dump all of them; keep the part of speech and 1-2 senses.
+  function compactDefinition(text, maxSenses) {
+    const value = String(text || '').trim();
+    const senses = value.split(/[;；]/).map(part => part.trim()).filter(Boolean);
+    if (!senses.length) return value;
+    const head = senses[0];
+    const posMatch = head.match(/^([a-z]{1,5}\.)\s*/i);
+    const pos = posMatch ? posMatch[1] + ' ' : '';
+    const body = posMatch ? head.slice(posMatch[0].length) : head;
+    const picked = [body].concat(senses.slice(1, Math.max(1, maxSenses))).map(item => item.replace(/^[a-z]{1,5}\.\s*/i, ''));
+    let text2 = pos + picked.join('；');
+    if (text2.length > 90) text2 = text2.slice(0, 88) + '…';
+    return text2;
+  }
   function renderDefinitionList(groups, limit) {
     const nodes = [];
     let shown = 0;
+    if (limit) {
+      for (const group of groups.slice(0, 2)) {
+        const first = (group.definitions || [])[0];
+        if (!first) continue;
+        const row = el('div', 'def-row');
+        row.append(el('span', 'def-index', String(shown + 1)), el('span', 'def-text', compactDefinition(first.definition, 2)));
+        nodes.push(row);
+        shown += 1;
+      }
+      return nodes;
+    }
     for (const group of groups) {
       const list = group.definitions || [];
       for (const item of list) {
