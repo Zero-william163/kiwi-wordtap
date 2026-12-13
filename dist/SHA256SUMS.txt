@@ -1,2 +1,2 @@
-ac3f04662c97d65698caea43f34553f58770b7ec5295265f3e6b6eb63244cb8d  kiwi-wordtap-4.6.1.zip
-d6bca84a48b5ba6dfad5cafb2673d3b16e5f91764f60925cba729269de799cd3  kiwi-wordtap-4.6.1-mv2.zip
+5e662c35c90275e606e99c6dbe4d4d832fd8f5f0dc9a03707b6ac5f0c4a7aa44  kiwi-wordtap-4.6.2.zip
+e99e666f125a3ecc48a6d262d5a616784a71bdad49dfe77c16cd2ec7efd4a092  kiwi-wordtap-4.6.2-mv2.zip

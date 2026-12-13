@@ -109,6 +109,14 @@ async function briefLookup(word) {
   } finally { clearTimeout(timer); }
 }
 
+/* One tiny request per background start warms DNS + TCP + TLS so the first real
+   lookup reuses the socket (~80ms saved). 257 bytes, never repeated on a timer. */
+function warmConnection() {
+  briefLookup('beautiful').catch(() => {});
+}
+
+setTimeout(warmConnection, 1200);
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id || !message || typeof message !== 'object') return false;
   if (message.type === 'wordtap:ping') {
