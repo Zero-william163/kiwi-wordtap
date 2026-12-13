@@ -14,6 +14,20 @@
   // touch gets extra pixel slack for finger jitter. Measured values are logged for each tap.
   const TAP_LIMITS = { touch: { maxMs: 450, maxPx: 14 }, pen: { maxMs: 450, maxPx: 12 }, mouse: { maxMs: 450, maxPx: 9 } };
 
+  /* One gesture state machine for both features. A long press or any native selection
+     takes over; tap lookup may only run when the interaction stayed a plain tap. */
+  let gestureState = 'IDLE'; // IDLE | TAP_PENDING | TAP_LOOKUP | SELECTION_MODE
+  let longPressTimer = 0;
+  function setGestureState(next, reason) {
+    if (gestureState === next) return;
+    gestureState = next;
+    if (trace) step('手势状态', true, `${next}${reason ? ' · ' + reason : ''}`);
+  }
+  function enterSelectionMode(reason) {
+    clearTimeout(longPressTimer);
+    setGestureState('SELECTION_MODE', reason);
+    if (host.style.display !== 'none') hide();
+  }
   let gesture = null, sequence = 0, lastWord = '', lastRaw = '', lastAnchor = null, lastAnchorScroll = null, viewportFrame = 0, lastLookupAt = 0;
   let backgroundRetryAt = 0;
   const activePointers = new Map();
@@ -537,9 +551,10 @@
     source.textContent = source && source.fallback ? `${label}（默认词典无结果，已用离线备用）` : label;
 
     const blocks = [];
+    const expanded = settings.displayMode === 'detailed' || state.expanded;
     if (groups.length) {
-      blocks.push(...renderDefinitionList(groups, state.expanded ? 0 : 3));
-      if (!state.expanded && groups.reduce((sum, group) => sum + (group.definitions || []).length, 0) > 3) {
+      blocks.push(...renderDefinitionList(groups, expanded ? 0 : 3));
+      if (!expanded && groups.reduce((sum, group) => sum + (group.definitions || []).length, 0) > 3) {
         const more = el('button', 'more', '详情');
         more.type = 'button';
         more.addEventListener('click', () => {
@@ -547,7 +562,7 @@
           renderManager(lastManagerResult, shown, options);
         });
         blocks.push(more);
-      } else if (state.expanded) {
+      } else if (expanded && settings.displayMode !== 'detailed') {
         const less = el('button', 'more', '收起');
         less.type = 'button';
         less.addEventListener('click', () => {
@@ -761,6 +776,11 @@
   document.addEventListener('pointerdown', event => {
     purgeStalePointers();
     activePointers.set(event.pointerId, Date.now());
+    setGestureState('TAP_PENDING', 'pointerdown');
+    clearTimeout(longPressTimer);
+    longPressTimer = setTimeout(() => {
+      if (gestureState === 'TAP_PENDING') enterSelectionMode('长按');
+    }, TAP_LIMITS.touch.maxMs);
     if (inPopup(event)) return;
     gesture = { x: event.clientX, y: event.clientY, time: event.timeStamp, scrollX, scrollY,
       pointerId: event.pointerId, pointerType: event.pointerType || 'mouse', moved: false, multi: false, cancelled: false };
@@ -777,7 +797,7 @@
     if (activePointers.has(event.pointerId)) activePointers.set(event.pointerId, Date.now());
     if (!gesture || event.pointerId !== gesture.pointerId) return;
     const distance = Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y);
-    if (distance > 9) gesture.moved = true;
+    if (distance > 9) { gesture.moved = true; clearTimeout(longPressTimer); }
     if (distance > 30) gesture.cancelled = true;
   }, { capture: true, passive: true });
   document.addEventListener('pointercancel', event => {
@@ -795,8 +815,15 @@
   document.addEventListener('pointerup', event => {
     activePointers.delete(event.pointerId);
     if (inPopup(event)) { step('pointerup 在弹窗内', true, '忽略'); lowPriority(commitTrace()); return; }
+    clearTimeout(longPressTimer);
     const start = gesture;
     if (start?.pointerId === event.pointerId) gesture = null;
+    if (gestureState === 'SELECTION_MODE' || selectionActive()) {
+      // Long press / native selection: never open the word panel here.
+      enterSelectionMode('pointerup 时有选区');
+      lowPriority(commitTrace());
+      return;
+    }
     if (!trace) startTrace('pointerup', { x: Math.round(event.clientX), y: Math.round(event.clientY) });
     step('B 收到 pointerup', true, { x: Math.round(event.clientX), y: Math.round(event.clientY) });
     if (!start) { step('F 手势判定', false, '没有匹配的 pointerdown（可能被其它脚本拦截）'); lowPriority(commitTrace()); return; }
@@ -829,7 +856,7 @@
   document.addEventListener('click', event => {
     if (inPopup(event)) return;
     if (isBlocked(event)) { hide(); return; }
-    if (selectionActive()) return;
+    if (gestureState === 'SELECTION_MODE' || selectionActive()) return;
     const hit = wordFromPoint(event.clientX, event.clientY);
     if (!hit.word) { hide(); return; }
     if (hit.word === lastWord && Date.now() - lastLookupAt < 900) return;
@@ -881,7 +908,12 @@
     if (gesture && moved(gesture)) gesture.cancelled = true;
     if (host.style.display !== 'none' && lastAnchorScroll && moved(lastAnchorScroll)) hide();
   }, { capture: true, passive: true });
-  document.addEventListener('contextmenu', () => { gesture = null; hide(); }, { capture: true, passive: true });
+  document.addEventListener('contextmenu', () => { gesture = null; enterSelectionMode('contextmenu'); }, { capture: true, passive: true });
+  document.addEventListener('selectstart', () => { gesture = null; enterSelectionMode('selectstart'); }, { capture: true, passive: true });
+  document.addEventListener('selectionchange', () => {
+    if (selectionActive()) enterSelectionMode('selectionchange');
+    else if (gestureState === 'SELECTION_MODE') setGestureState('IDLE', '选区已清除');
+  }, { passive: true });
   document.addEventListener('keydown', event => { if (event.key === 'Escape') hide(); });
   window.addEventListener('resize', hide, { passive: true });
   window.visualViewport?.addEventListener('resize', () => {

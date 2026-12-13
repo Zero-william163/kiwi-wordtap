@@ -21,6 +21,7 @@
   const linkWords = $('opt-linkwords'), debug = $('opt-debug'), testCard = $('opt-testcard');
   const sourceRadios = [...document.querySelectorAll('input[name="voice-source"]')];
   const selectionRadios = [...document.querySelectorAll('input[name="selection-mode"]')];
+  const displayRadios = [...document.querySelectorAll('input[name="display-mode"]')];
 
   const timeText = ms => {
     if (!ms) return '暂无';
@@ -42,6 +43,7 @@
     $('local-voice-settings').hidden = settings.voiceSource !== 'local';
     selectionRadios.forEach(radio => { radio.checked = radio.value === settings.selectionMode; });
     renderDict();
+    displayRadios.forEach(radio => { radio.checked = radio.value === settings.displayMode; });
     $('selection-delay').value = String(settings.selectionDelay);
     $('delay-value').textContent = String(settings.selectionDelay);
     for (const id of ['freeDictionary', 'wiktionary', 'youdao', 'merriam', 'collins']) {
@@ -409,6 +411,7 @@
   $('selection-delay').addEventListener('input', () => { $('delay-value').textContent = $('selection-delay').value; });
   $('selection-delay').addEventListener('change', () => save({ selectionDelay: Number($('selection-delay').value) }));
   $('default-dict').addEventListener('change', () => save({ defaultDictionary: $('default-dict').value }));
+  displayRadios.forEach(radio => radio.addEventListener('change', () => { if (radio.checked) save({ displayMode: radio.value }); }));
   for (const id of ['freeDictionary', 'wiktionary', 'youdao', 'merriam', 'collins']) {
     const box = document.getElementById('src-' + id);
     if (!box) continue;

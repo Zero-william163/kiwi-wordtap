@@ -23,6 +23,12 @@
 <p class="hint">单选一个单词 → 多词典释义；短语 / 整句 / 段落 → 机器翻译（会明确标注来源）。单个选区上限 5000 字符。</p>
 </section>
 
+<section><h2>查词显示模式</h2>
+<p class="hint">切换后立即生效，并保存在本机。</p>
+<label class="radio"><input type="radio" name="display-mode" value="brief"><span><strong>简略模式（默认）</strong><small>只显示音标、词性和最主要的 2–3 条中文释义，点「详情」再展开。</small></span></label>
+<label class="radio"><input type="radio" name="display-mode" value="detailed"><span><strong>详细模式</strong><small>直接显示全部释义、例句与词性分组。</small></span></label>
+</section>
+
 <section><h2>默认词典</h2>
 <p class="hint">所有查词结果只来自这一本词典；换词典不需要重装。未真实接入的词典会标注出来，不会被当成已接入。</p>
 <label class="field"><span>当前默认词典</span><select id="default-dict"></select></label>
