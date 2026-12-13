@@ -30,6 +30,9 @@
     if (host.style.display !== 'none') hide();
   }
   let lastTapAt = 0, lookupLoading = false, selectionHoldUntil = 0;
+  /* One physical interaction = one transaction. pointerup owns the primary lookup;
+     click may recover the same transaction when classification or extraction failed. */
+  let txnId = 0, txnLookedUp = false, lastPointerUp = null;
   let gesture = null, sequence = 0, lastWord = '', lastRaw = '', lastAnchor = null, lastAnchorScroll = null, viewportFrame = 0, lastLookupAt = 0;
   let backgroundRetryAt = 0;
   const activePointers = new Map();
@@ -601,6 +604,7 @@
   }
 
   async function lookup(word, anchor, online = false, options = {}) {
+    txnLookedUp = true;
     const request = ++sequence;
     lastLookupAt = Date.now();
     if (voiceManager) voiceManager.stop();
@@ -745,6 +749,15 @@
   }
   function wordFromPoint(x, y) {
     const reasons = [];
+    // Android reports caret positions a few pixels off the finger; retry around the point
+    // before falling back to a scan. Cheap: at most 9 native lookups.
+    const offsets = [[0, 0], [-4, 0], [4, 0], [0, -4], [0, 4], [-4, -4], [4, 4], [-4, 4], [4, -4]];
+    for (const [dx, dy] of offsets) {
+      const probe = textNodeAtCaret(x + dx, y + dy);
+      if (!probe.node) continue;
+      const hit = wordAtNode(probe.node, probe.offset, x + dx, y + dy);
+      if (hit) return Object.assign(hit, { method: probe.method + (dx || dy ? '+offset' : '') });
+    }
     const caret = textNodeAtCaret(x, y);
     if (caret.node) {
       const hit = wordAtNode(caret.node, caret.offset, x, y);
@@ -781,6 +794,9 @@
   document.addEventListener('pointerdown', event => {
     purgeStalePointers();
     activePointers.set(event.pointerId, Date.now());
+    txnId += 1;
+    txnLookedUp = false;
+    lastPointerUp = null;
     setGestureState('TAP_PENDING', 'pointerdown');
     selectionSeen = false;
     clearTimeout(longPressTimer);
@@ -846,7 +862,9 @@
     };
     const tap = Core.isTap(start, { x: event.clientX, y: event.clientY, time: event.timeStamp,
       scrollX, scrollY, pointerId: event.pointerId }, limits);
-    if (tap) lastTapAt = Date.now();   // the click fallback may only fire right after a real tap
+    if (tap) lastTapAt = Date.now();
+    // The click fallback needs the transaction even when classification failed.
+    lastPointerUp = { txn: txnId, time: Date.now(), x: event.clientX, y: event.clientY };
     step('F 手势判定', tap, metrics);
     if (!tap) { log('info', 'click event not detected', metrics); lowPriority(commitTrace()); return; }
     if (selectionSeen || Date.now() < selectionHoldUntil) {
@@ -874,8 +892,14 @@
     if (isBlocked(event)) { hide(); return; }
     if (gestureState === 'SELECTION_MODE' || selectionSeen || selectionActive()) return;
     if (Date.now() < selectionHoldUntil) return;
-    if (Date.now() - lastTapAt > 900) return;
-    if (Date.now() - lastLookupAt < 900) return;
+    // Recover the interaction that just ended. pointerup publishes it even when the
+    // gesture was rejected, so a failed classification no longer kills the fallback.
+    const up = lastPointerUp;
+    const sameTransaction = up && up.txn === txnId && Date.now() - up.time < 900 &&
+      Math.abs(event.clientX - up.x) <= 24 && Math.abs(event.clientY - up.y) <= 24;
+    const recentTap = Date.now() - lastTapAt < 900;
+    if (!sameTransaction && !recentTap) { log('info', 'DUPLICATE_SUPPRESSED', 'click without a recent tap'); return; }
+    if (txnLookedUp || Date.now() - lastLookupAt < 700) return;
     const hit = wordFromPoint(event.clientX, event.clientY);
     if (!hit.word) { hide(); return; }
     if (hit.word === lastWord && Date.now() - lastLookupAt < 900) return;
