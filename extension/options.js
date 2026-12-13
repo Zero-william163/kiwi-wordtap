@@ -41,6 +41,7 @@
     sourceRadios.forEach(radio => { radio.checked = radio.value === settings.voiceSource; });
     $('local-voice-settings').hidden = settings.voiceSource !== 'local';
     selectionRadios.forEach(radio => { radio.checked = radio.value === settings.selectionMode; });
+    renderDict();
     $('selection-delay').value = String(settings.selectionDelay);
     $('delay-value').textContent = String(settings.selectionDelay);
     for (const id of ['freeDictionary', 'wiktionary', 'youdao', 'merriam', 'collins']) {
@@ -57,6 +58,34 @@
       status.textContent = chrome.runtime.lastError ? '保存失败，请重试。' : '已保存，下一次点词立即生效';
       display(next);
     });
+  }
+
+  /* ---------- default dictionary ---------- */
+  const DICTS = [
+    { id: 'youdao', label: '有道词典', status: '已接入 · 中文释义 / 音标' },
+    { id: 'freeDictionary', label: 'Free Dictionary', status: '已接入 · 英文释义 / 音标 / 英美音频' },
+    { id: 'wiktionary', label: 'Wiktionary', status: '已接入 · 英文释义 / 词性' },
+    { id: 'ecdict', label: 'ECDICT（离线）', status: '已接入 · 中文释义 / 音标 · 断网可用' },
+    { id: 'cambridge', label: 'Cambridge', status: '未接入 · 无免 Key 数据接口' },
+    { id: 'oxford', label: 'Oxford', status: '未接入 · 无免 Key 数据接口' },
+    { id: 'collins', label: 'Collins', status: '未接入 · 需官方授权' },
+    { id: 'longman', label: 'Longman', status: '未接入 · 无免 Key 数据接口' },
+    { id: 'merriam', label: 'Merriam-Webster', status: '未接入 · 需 API Key' }
+  ];
+  function renderDict() {
+    const select = $('default-dict');
+    if (!select) return;
+    const usable = DICTS.filter(item => !item.status.startsWith('未接入'));
+    select.replaceChildren(...DICTS.map(item => {
+      const option = document.createElement('option');
+      option.value = item.id;
+      option.textContent = `${item.label}${item.status.startsWith('未接入') ? '（未接入）' : ''}`;
+      option.disabled = item.status.startsWith('未接入');
+      option.selected = item.id === settings.defaultDictionary;
+      return option;
+    }));
+    const current = DICTS.find(item => item.id === settings.defaultDictionary) || usable[0];
+    $('dict-status').textContent = current ? `${current.label}：${current.status}` : '';
   }
 
   /* ---------- pronunciation ---------- */
@@ -357,6 +386,7 @@
   selectionRadios.forEach(radio => radio.addEventListener('change', () => { if (radio.checked) save({ selectionMode: radio.value }); }));
   $('selection-delay').addEventListener('input', () => { $('delay-value').textContent = $('selection-delay').value; });
   $('selection-delay').addEventListener('change', () => save({ selectionDelay: Number($('selection-delay').value) }));
+  $('default-dict').addEventListener('change', () => save({ defaultDictionary: $('default-dict').value }));
   for (const id of ['freeDictionary', 'wiktionary', 'youdao', 'merriam', 'collins']) {
     const box = document.getElementById('src-' + id);
     if (!box) continue;

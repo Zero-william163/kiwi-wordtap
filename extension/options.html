@@ -23,6 +23,12 @@
 <p class="hint">单选一个单词 → 多词典释义；短语 / 整句 / 段落 → 机器翻译（会明确标注来源）。单个选区上限 5000 字符。</p>
 </section>
 
+<section><h2>默认词典</h2>
+<p class="hint">所有查词结果只来自这一本词典；换词典不需要重装。未真实接入的词典会标注出来，不会被当成已接入。</p>
+<label class="field"><span>当前默认词典</span><select id="default-dict"></select></label>
+<p id="dict-status" class="hint" role="status" aria-live="polite"></p>
+</section>
+
 <section><h2>词典来源</h2>
 <p class="hint">各词典独立查询、独立显示；某个来源失败不会影响其它来源。ECDICT 离线词典始终可用。</p>
 <label class="toggle"><input type="checkbox" id="src-freeDictionary"><span><strong>Free Dictionary</strong><small>英英释义、音标、UK/US 音频。免 Key。</small></span></label>
