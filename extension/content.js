@@ -691,8 +691,11 @@
   const renderManagerInner = renderManager;
   renderManager = function (result, display, options) {
     renderManagerInner(result, display, options);
-    if (result.status === 'ok') source.textContent = '离线词典 · ECDICT';
-    else if (result.status === 'miss') source.textContent = '离线未收录';
+    const okLabels = (result.sources || [])
+      .filter(item => item.status === 'ok' && (item.groups || []).length)
+      .map(item => (item.fallback ? item.label + '（备用）' : item.label));
+    if (okLabels.length) source.textContent = okLabels.join(' · ');
+    else if (result.status === 'miss') source.textContent = '未收录';
     else source.textContent = '暂时没有查到';
   };
 
