@@ -805,7 +805,9 @@
     if (activePointers.has(event.pointerId)) activePointers.set(event.pointerId, Date.now());
     if (!gesture || event.pointerId !== gesture.pointerId) return;
     const distance = Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y);
-    if (distance > 9) { gesture.moved = true; clearTimeout(longPressTimer); }
+    const limit = (TAP_LIMITS[gesture.pointerType] || TAP_LIMITS.mouse).maxPx;
+    // Same limit isTap uses: finger jitter under it is a tap, beyond it is a scroll.
+    if (distance > limit) { gesture.moved = true; clearTimeout(longPressTimer); }
     if (distance > 30) gesture.cancelled = true;
   }, { capture: true, passive: true });
   document.addEventListener('pointercancel', event => {
@@ -844,6 +846,7 @@
     };
     const tap = Core.isTap(start, { x: event.clientX, y: event.clientY, time: event.timeStamp,
       scrollX, scrollY, pointerId: event.pointerId }, limits);
+    if (tap) lastTapAt = Date.now();   // the click fallback may only fire right after a real tap
     step('F 手势判定', tap, metrics);
     if (!tap) { log('info', 'click event not detected', metrics); lowPriority(commitTrace()); return; }
     if (selectionSeen || Date.now() < selectionHoldUntil) {

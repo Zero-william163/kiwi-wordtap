@@ -109,3 +109,15 @@ test('keeps the clicked spelling and flags likely proper nouns', () => {
   assert.equal(Core.isProperNoun('beautiful'), false);
   assert.equal(Core.selectionQuery('Phoebe Zhang').raw, 'Phoebe');
 });
+
+test('the tap movement boundary matches the configured limit exactly', () => {
+  const limits = { maxMs: 700, maxPx: 16 };
+  const start = { x: 0, y: 0, time: 0, scrollX: 0, scrollY: 0, pointerId: 1, pointerType: 'touch' };
+  const at = (dx, dt = 120) => Core.isTap(start, { x: dx, y: 0, time: dt, scrollX: 0, scrollY: 0, pointerId: 1 }, limits);
+  assert.equal(at(16), true, '16px of jitter is still a tap');
+  assert.equal(at(16.1), false, 'beyond 16px is a scroll');
+  assert.equal(at(5, 700), true, '700ms is still within the tap window');
+  assert.equal(at(5, 701), false, 'beyond the window is a long press');
+  // A gesture already marked moved (by a real scroll) must never pass, whatever the distance.
+  assert.equal(Core.isTap({ ...start, moved: true }, { x: 2, y: 0, time: 120, scrollX: 0, scrollY: 0, pointerId: 1 }, limits), false);
+});
