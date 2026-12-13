@@ -12,7 +12,7 @@
   // and log the measured values so the limits can be judged on a real device.
   // Duration stays under the ~500ms Android long-press threshold so holding to select never fires a lookup;
   // touch gets extra pixel slack for finger jitter. Measured values are logged for each tap.
-  const TAP_LIMITS = { touch: { maxMs: 450, maxPx: 14 }, pen: { maxMs: 450, maxPx: 12 }, mouse: { maxMs: 450, maxPx: 9 } };
+  const TAP_LIMITS = { touch: { maxMs: 700, maxPx: 16 }, pen: { maxMs: 700, maxPx: 14 }, mouse: { maxMs: 600, maxPx: 10 } };
 
   /* One gesture state machine for both features. A long press or any native selection
      takes over; tap lookup may only run when the interaction stayed a plain tap. */
@@ -452,7 +452,7 @@
   }
 
   function showState(word, anchor, display) {
-    if (selectionActive()) return;   // a visible selection always owns the screen
+    if (selectionActive() && selectionSeen) return;   // only a selection made by this gesture owns the screen
     lastWord = word;
     lastRaw = display || word;
     lastAnchor = anchor;
@@ -826,7 +826,7 @@
     clearTimeout(longPressTimer);
     const start = gesture;
     if (start?.pointerId === event.pointerId) gesture = null;
-    if (gestureState === 'SELECTION_MODE' || selectionSeen || selectionActive()) {
+    if (gestureState === 'SELECTION_MODE' || selectionSeen) {
       // Long press / native selection: never open the word panel here.
       enterSelectionMode('pointerup 时有选区');
       lowPriority(commitTrace());
@@ -846,7 +846,7 @@
       scrollX, scrollY, pointerId: event.pointerId }, limits);
     step('F 手势判定', tap, metrics);
     if (!tap) { log('info', 'click event not detected', metrics); lowPriority(commitTrace()); return; }
-    if (selectionActive() || Date.now() < selectionHoldUntil) {
+    if (selectionSeen || Date.now() < selectionHoldUntil) {
       step('E 当前选区', false, '存在选区（或刚清除），本次不点词');
       lowPriority(commitTrace());
       return;
@@ -931,7 +931,7 @@
   document.addEventListener('selectionchange', () => {
     if (selectionActive()) { selectionSeen = true; enterSelectionMode('selectionchange'); }
     else if (gestureState === 'SELECTION_MODE') {
-      selectionHoldUntil = Date.now() + 800;
+      selectionHoldUntil = Date.now() + 400;
       setGestureState('IDLE', '选区已清除');
     }
   }, { passive: true });
