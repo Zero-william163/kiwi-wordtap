@@ -55,7 +55,9 @@
       const list = [word];
       const folded = core.asciiFold ? core.asciiFold(word) : word;
       if (folded !== word) list.push(folded);
-      for (const base of suffixes(word)) list.push(base, core.asciiFold ? core.asciiFold(base) : base);
+      if (!word.includes(' ')) {
+        for (const base of suffixes(word)) list.push(base, core.asciiFold ? core.asciiFold(base) : base);
+      }
       return [...new Set(list.filter(Boolean))];
     }
     async function offline(word) {
@@ -160,7 +162,7 @@
       }
     }
     async function lookup(input, options = {}) {
-      const word = core.normalizeWord(input);
+      const word = (core.normalizeQuery || core.normalizeWord)(input);
       if (!word) return { status: 'error', message: '请轻点一个英文单词' };
       let stored;
       try { stored = await getLocal(['settings', 'onlineCache']); }

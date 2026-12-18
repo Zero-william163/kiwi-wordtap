@@ -45,6 +45,27 @@
     return word;
   }
   // Dictionary shards are ASCII, so accented words are looked up folded: café -> cafe.
+  // 2-5 word phrases (with the same letter rules). Used for offline phrase lookup.
+  function normalizePhrase(input) {
+    if (typeof input !== 'string') return '';
+    let value = input.trim().toLowerCase()
+      .replace(/[’‘]/g, "'").replace(/[‐‑–]/g, '-')
+      .replace(/^[^a-z]+|[^a-z]+$/g, '')
+      .replace(/\s+/g, ' ');
+    if (!value || value.length > 48) return '';
+    const words = value.split(' ');
+    if (words.length < 2 || words.length > 5) return '';
+    return words.every(word => /^[a-z]+(?:['-][a-z]+)*$/.test(word)) ? value : '';
+  }
+  const normalizeQuery = input => normalizeWord(input) || normalizePhrase(input);
+  function compareVersions(a, b) {
+    const pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const d = (pa[i] || 0) - (pb[i] || 0);
+      if (d) return d > 0 ? 1 : -1;
+    }
+    return 0;
+  }
   function asciiFold(word) {
     return String(word || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   }
@@ -130,7 +151,7 @@
     return { left, top, width, maxHeight };
   }
   return Object.freeze({
-    DEFAULT_SETTINGS, normalizeWord, asciiFold, wordAt, selectionQuery, isProperNoun, isTap,
+    DEFAULT_SETTINGS, normalizeWord, normalizePhrase, normalizeQuery, compareVersions, asciiFold, wordAt, selectionQuery, isProperNoun, isTap,
     cleanSettings, cleanRate, shardKey, placePopup
   });
 });

@@ -12,12 +12,21 @@ REVISION = '39cfb9672c0906b63569e0453c2e6abfb9ab182a'
 SOURCE = ROOT / 'data-source/ecdict.csv'
 DEST = ROOT / 'extension/dict'
 WORD = re.compile(r"[a-z]+(?:['-][a-z]+)*\Z")
+# Phrases (2-5 words) are kept when they carry a Chinese translation; they make
+# offline phrase lookup possible for long-press selections.
+PHRASE = re.compile(r"[a-z][a-z'\-]*(?: [a-z][a-z'\-]*){1,4}\Z")
 
 
 def normalise(value):
     value = value.strip().lower().replace('’', "'").replace('‘', "'")
     value = value.replace('‐', '-').replace('‑', '-').replace('–', '-')
-    return value if len(value) <= 64 and WORD.fullmatch(value) else ''
+    if len(value) <= 64 and WORD.fullmatch(value):
+        return value
+    # Multi-word entries: normalise inner whitespace and allow 2-5 words up to 48 chars.
+    value = ' '.join(value.split())
+    if len(value) <= 48 and PHRASE.fullmatch(value):
+        return value
+    return ''
 
 
 def key(word):
@@ -64,15 +73,16 @@ def main():
     files = {}
     for prefix, bucket in sorted(buckets.items()):
         files[prefix + '.json'] = (json.dumps(bucket, ensure_ascii=False, separators=(',', ':')) + '\n').encode()
+    phrase_count = sum(1 for word in entries if ' ' in word)
     meta = {
         'source': 'ECDICT', 'revision': REVISION,
         'url': f'https://github.com/skywind3000/ECDICT/tree/{REVISION}',
         'source_sha256': hashlib.sha256(SOURCE.read_bytes()).hexdigest(),
         'license': 'MIT; see ECDICT-LICENSE.txt',
-        'source_rows': source_rows, 'entries': len(entries),
+        'source_rows': source_rows, 'entries': len(entries), 'phrases': phrase_count,
         'aliases': sum(len(bucket['aliases']) for bucket in buckets.values()),
         'shards': len(buckets), 'shard_bytes': sum(map(len, files.values())),
-        'scope': 'English single words, apostrophes and hyphens; phrases excluded'
+        'scope': 'English single words plus 2-5 word phrases with a translation'
     }
     files['meta.json'] = (json.dumps(meta, ensure_ascii=False, indent=2) + '\n').encode()
     files['ECDICT-LICENSE.txt'] = (ROOT / 'data-source/ECDICT-LICENSE.txt').read_bytes()

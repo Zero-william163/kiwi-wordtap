@@ -7,7 +7,33 @@
     document.querySelectorAll('input,button').forEach(node => { node.disabled = true; });
     return;
   }
-  if (chrome.runtime?.getManifest) $('version').textContent = chrome.runtime.getManifest().version;
+  const CURRENT = chrome.runtime?.getManifest ? chrome.runtime.getManifest().version : '';
+  if (CURRENT) { $('version').textContent = CURRENT; $('current-version').textContent = CURRENT; }
+  async function checkForUpdate() {
+    const status = $('update-status'), links = $('update-links');
+    status.textContent = '正在检查更新…';
+    links.replaceChildren();
+    try {
+      const response = await fetch('https://raw.githubusercontent.com/Zero-william163/kiwi-wordtap/main/dist/latest.json?ts=' + Date.now(), { cache: 'no-store' });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const latest = await response.json();
+      if (!latest || !latest.version) throw new Error('更新信息格式异常');
+      const cmp = WordTapCore.compareVersions(latest.version, CURRENT);
+      if (cmp <= 0) { status.textContent = `已是最新版本（${CURRENT}）。`; return; }
+      status.textContent = `发现新版本 ${latest.version}（当前 ${CURRENT}）。`;
+      for (const file of latest.files || []) {
+        const a = document.createElement('a');
+        a.className = 'action';
+        a.href = file.url;
+        a.target = '_blank';
+        a.rel = 'noreferrer';
+        a.textContent = file.manifest_version === 2 ? '下载新版 MV2（推荐）' : '下载新版 MV3';
+        links.append(a);
+      }
+    } catch (error) {
+      status.textContent = '检查更新失败：' + (error.message || error) + '（可手动到 GitHub 仓库 dist 目录下载）';
+    }
+  }
   let settings = WordTapCore.cleanSettings({});
   const audio = WordTapAudio.createAudioController({
     AudioCtor: typeof window !== 'undefined' ? window.Audio : null
@@ -432,6 +458,7 @@
     });
   });
   $('clear-history').addEventListener('click', () => chrome.storage.local.set({ history: [] }));
+  $('check-update').addEventListener('click', checkForUpdate);
   $('clear-favorites').addEventListener('click', () => chrome.storage.local.set({ favorites: {} }));
   $('clear-debug').addEventListener('click', () => chrome.storage.local.set({ debugLog: [], lastInjection: null, traces: [] }));
   $('recheck-apis').addEventListener('click', () => { $('diag-apis').textContent = '测试中…'; recheckApis(); });

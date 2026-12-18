@@ -44,7 +44,7 @@
       .card.dark{background:#0f1e33;color:#e9f0fb;border-color:#22334d;box-shadow:0 8px 24px #0008}
       .card.dark .head,.card.dark .orig{color:#93a3ba}
       .card.dark button{background:#16263c;border-color:#2c3d5b;color:#dbe7ff}
-      .card{position:fixed;left:8px;right:8px;bottom:8px;z-index:2147483646;pointer-events:auto;
+      .card{position:fixed;left:50%;transform:translateX(-50%);bottom:8px;width:min(420px,calc(100vw - 16px));z-index:2147483646;pointer-events:auto;
         font:14px/1.5 system-ui,-apple-system,"Noto Sans",sans-serif;background:#fff;color:#192840;
         border:1px solid #cfd9ed;border-radius:12px;box-shadow:0 8px 24px #15234230;
         padding:8px 10px;max-height:28vh;overflow:auto}

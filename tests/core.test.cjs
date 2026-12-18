@@ -121,3 +121,21 @@ test('the tap movement boundary matches the configured limit exactly', () => {
   // A gesture already marked moved (by a real scroll) must never pass, whatever the distance.
   assert.equal(Core.isTap({ ...start, moved: true }, { x: 2, y: 0, time: 120, scrollX: 0, scrollY: 0, pointerId: 1 }, limits), false);
 });
+
+test('phrase normalisation accepts 2-5 word phrases and rejects sentences', () => {
+  assert.equal(Core.normalizePhrase('take into account'), 'take into account');
+  assert.equal(Core.normalizePhrase('  Take   Into  Account! '), 'take into account');
+  assert.equal(Core.normalizeQuery('take into account'), 'take into account');
+  assert.equal(Core.normalizeQuery('beautiful'), 'beautiful');
+  assert.equal(Core.normalizePhrase('a significant improvement'), 'a significant improvement');
+  assert.equal(Core.normalizePhrase('one'), '', 'a single word is not a phrase');
+  assert.equal(Core.normalizePhrase('the cat sat on the mat today'), '', 'more than five words is rejected');
+  assert.equal(Core.normalizePhrase('hello 123'), '');
+});
+
+test('version comparison orders dotted versions', () => {
+  assert.equal(Core.compareVersions('4.7.0', '4.6.2'), 1);
+  assert.equal(Core.compareVersions('4.6.2', '4.7.0'), -1);
+  assert.equal(Core.compareVersions('4.7.0', '4.7.0'), 0);
+  assert.equal(Core.compareVersions('4.10.0', '4.9.9'), 1);
+});

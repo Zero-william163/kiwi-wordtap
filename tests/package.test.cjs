@@ -15,7 +15,8 @@ test('MV3 manifest ships only necessary permissions and all entry files exist', 
     'https://api.dictionaryapi.dev/*',
     'https://en.wiktionary.org/*',
     'https://dictionaryapi.com/*',
-    'https://api.mymemory.translated.net/*'
+    'https://api.mymemory.translated.net/*',
+    'https://raw.githubusercontent.com/*'
   ]);
   const files = [manifest.background.service_worker, manifest.action.default_popup, manifest.options_ui.page,
     ...manifest.content_scripts.flatMap(script => script.js), ...Object.values(manifest.icons)];

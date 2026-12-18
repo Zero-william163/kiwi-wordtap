@@ -1185,6 +1185,15 @@
     }),
     translate: async text => {
       try {
+        // Offline phrases first: instant, no network, and a dictionary meaning beats
+        // machine translation for set phrases like "take into account".
+        const phrase = Core.normalizePhrase(text);
+        if (phrase && engine) {
+          const local = await engine.lookup(phrase, { online: false, offline: true }).catch(() => null);
+          if (local && local.status === 'ok' && local.entry?.translation) {
+            return { status: 'ok', text: local.entry.translation, provider: '词典' };
+          }
+        }
         const response = await askBackground({ type: 'wordtap:translate', text, target: settings.targetLang || 'zh-CN' }, 20000);
         if (!response || response.status === 'error') throw new Error(response?.message || '翻译失败');
         return { status: 'ok', text: response.text, provider: response.provider };

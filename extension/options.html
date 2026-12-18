@@ -73,6 +73,13 @@
 <ul id="history" class="list"><li class="empty">还没有查询记录。</li></ul>
 <button id="clear-history" type="button">清空历史</button></section>
 
+<section><h2>版本与更新</h2>
+<p class="hint">当前版本：<strong id="current-version">-</strong>。点击下面的按钮会到 GitHub 读取最新的发布信息（不需要登录）。</p>
+<button id="check-update" type="button">检查更新</button>
+<p id="update-status" class="hint" role="status" aria-live="polite"></p>
+<div id="update-links" class="row"></div>
+</section>
+
 <section><h2>诊断</h2>
 <p class="hint">排查「点了没反应」时先看这里：它显示内容脚本有没有真的注入、离线词典能否读取、最近一次查询和错误。</p>
 <dl class="diag">

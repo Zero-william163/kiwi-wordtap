@@ -5,9 +5,10 @@
   "source_sha256": "d1ecbdf9ee2b920afb6f430ca6b6bb9f559588cf0dff86e04bd255f9390843cc",
   "license": "MIT; see ECDICT-LICENSE.txt",
   "source_rows": 770611,
-  "entries": 399980,
-  "aliases": 270,
+  "entries": 758146,
+  "phrases": 358166,
+  "aliases": 280,
   "shards": 702,
-  "shard_bytes": 42722322,
-  "scope": "English single words, apostrophes and hyphens; phrases excluded"
+  "shard_bytes": 80858984,
+  "scope": "English single words plus 2-5 word phrases with a translation"
 }
